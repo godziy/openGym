@@ -1291,8 +1291,11 @@ paths:
       description: |
         Events the app applies through its own actions, as it applies a watch's (watch-sync.js
         applyEvents): `start` (a session), `setDone` (a set, into the running session), `superset`
-        (exercises of the running session paired) and `finish` (finish and save). They wait here
-        until the app, open and signed in, picks them up. Never a discard.
+        (exercises of the running session paired), `undo` (one row of it un-ticked: `wid`, `exId`,
+        `setIdx`), `swap` (an exercise of it swapped for library exercise `to`: `wid`, `exId`, `to`)
+        and `finish` (finish and save). `undo` and `swap` are queued only while the app's snapshot
+        says `assist` 2 or more; for an older app they are refused (taken, never queued). They wait
+        here until the app, open and signed in, picks them up. Never a discard.
       security: [{ tokenAuth: [] }]
       requestBody:
         required: true

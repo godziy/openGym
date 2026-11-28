@@ -60,6 +60,24 @@ describe('Home follows the modules', () => {
     expect(heads()).not.toContain('Check in')
   })
 
+  it('the weekly review: only with a review, right under today, and its own switch hides it', () => {
+    const week = '2026-11-23'
+    const weekReviews = { [week]: { at: Date.now(), by: 'claude', headline: 'A steady week.', changed: ['Three sessions.'], next: ['Same again.'], _ts: 1 } }
+    mountWith(undefined)
+    expect(host.querySelector('[data-week-review]')).toBeNull()
+    mountWith(undefined, { weekReviews })
+    const review = host.querySelector('[data-week-review]')
+    expect(review).toBeTruthy()
+    expect(review.previousElementSibling.querySelector('[data-tour="today"]')).toBeTruthy()
+    const challenges = host.querySelector('[data-challenges]')
+    if (challenges) expect(review.compareDocumentPosition(challenges) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // the review is the assistant's, not a module's: a small preset keeps it
+    mountWith(presetModules('training'), { weekReviews })
+    expect(host.querySelector('[data-week-review]')).toBeTruthy()
+    mountWith(undefined, { weekReviews, homeWeekReview: false })
+    expect(host.querySelector('[data-week-review]')).toBeNull()
+  })
+
   it('the old check-in switch still hides its card until Modules decides', () => {
     mountWith(undefined, { checkIn: false })
     expect(heads()).not.toContain('Check in')

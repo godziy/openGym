@@ -53,6 +53,22 @@ test('a planner\'s queue and removed routine are stamped; a field it does not se
   assert.equal(next.edited.hints, undefined);
 });
 
+test('an assistant\'s goals and weekly reviews keep their own stamps; the goal line it moved is stamped as a setting', () => {
+  // What the MCP tools send: entries stamped by themselves (frontend lib/body-goals.js, week-review.js), targetW changed with them.
+  const cur = { ...stored(), targetW: 80, bodyGoals: { pbf: { target: 16, _ts: NOW - 9000 } } };
+  const next = clone(cur);
+  delete next._rev;
+  next.targetW = 78;
+  next.bodyGoals = { ...next.bodyGoals, weight: { target: 78, at: '2026-11-28', _ts: NOW - 100 }, pbf: { _ts: NOW - 100 } };
+  next.weekReviews = { '2026-11-23': { headline: 'Good week', changed: ['a'], next: ['b'], _ts: NOW - 100 } };
+  stampPut(cur, next, { overRead: true, stamped: false, now: NOW });
+  assert.deepEqual(next.bodyGoals, { pbf: { _ts: NOW - 100 }, weight: { target: 78, at: '2026-11-28', _ts: NOW - 100 } });
+  assert.equal(next.weekReviews['2026-11-23']._ts, NOW - 100);
+  assert.ok(next.edited.targetW >= NOW);
+  assert.equal('bodyGoals' in next.edited, false);
+  assert.equal('weekReviews' in next.edited, false);
+});
+
 test('the app stamps its own changes: only the records are joined', () => {
   const cur = stored();
   const next = clone(cur);

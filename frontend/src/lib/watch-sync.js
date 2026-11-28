@@ -56,6 +56,7 @@ import { exView, exConverted, exUnitOf, viewEntry, viewRow, shownWeight, storedW
 import { streakInfo } from './streak.js'
 import { accentValue, accentPair, customAccentVars } from './accent.js'
 import { circuitClock } from './circuit.js'
+import { applyAdapt, markAdaptStale } from './coach-adapt.js'
 
 // A circuit's clock (lib/circuit.js, store/useCircuit.js), when one runs: its rests and its get
 // ready go to the watch as the rest it already counts down; the station on now is the current
@@ -260,8 +261,10 @@ export const SNAPSHOT_VERSION = 1
 // What this app applies of an AI assistant's events beyond a watch's (api/watch-relay.js
 // ASSISTANT_EVENT_TYPES, mcp/src/live.js), said in the snapshot (`assist`) so the assistant sends
 // only what will be understood: 1 = `superset`, a `perSide` tick that makes a plain row a
-// per-side one, and a cardio tick (`min`, `speed`, `km`, `incline`).
-export const ASSIST_VERSION = 1
+// per-side one, and a cardio tick (`min`, `speed`, `km`, `incline`); 2 = `undo` (the workout
+// screen's own un-tick of one row) and `swap` (the Coach's swap, lib/coach-adapt.js), and a done
+// row's `tickAt` in the snapshot.
+export const ASSIST_VERSION = 2
 const APPLIED_KEY = 'gym_watch_applied'
 const APPLIED_MAX = 1000
 // The workouts started on the watch that this phone has met (started, run or ended): a late copy
@@ -327,6 +330,9 @@ function watchSet (s) {
     // when it was ticked (or its numbers changed here since): of two changes of the same set
     // (phone and watch), the later wins
     ...(setStamp(s) ? { at: setStamp(s) } : {}),
+    // when it was ticked, where that is not `at` (its numbers changed here since): which set was
+    // done last, for an assistant's undo (ASSIST_VERSION 2)
+    ...(num(s.at) && num(s.at) !== setStamp(s) && (s.done || s.sides?.L?.done || s.sides?.R?.done) ? { tickAt: num(s.at) } : {}),
     ...(isSideSet(s) ? { sides: { L: sideRow(s.sides.L), R: sideRow(s.sides.R) } } : {}),
     // Its bands by name (lib/bands.js), shown as text; a watch app that does not know it ignores it.
     ...(setBandsOf(s).length ? { band: bandText(setBandsOf(s)) } : {}),
@@ -661,6 +667,28 @@ export function pairWatchSuperset (s, ev) {
   A.entries = next
   return true
 }
+/**
+ * An assistant's `swap` (ASSIST_VERSION 2) as the Coach's change that does it (lib/coach-adapt.js):
+ * the exercise `exId` (the one at `entryIdx`, else the only one of it) becomes library exercise
+ * `to`. Its logged sets stay where they are; its open work sets go to `to`, built as an exercise
+ * swapped into the session is built, at `to`'s own last weight (`ownLoad`). → the change, or null
+ * when it does not hold up or cannot be applied any more (nothing open, `to` in the workout already).
+ */
+export function watchSwapChange (S, ev) {
+  const A = S?.active
+  if (!A || !Array.isArray(A.entries) || A.editingWorkoutId) return null
+  const exId = typeof ev?.exId === 'string' || typeof ev?.exId === 'number' ? ev.exId : null
+  const to = typeof ev?.to === 'string' ? ev.to : null
+  if (exId == null || !to || String(exId) === to || !EXIDX[to] || A.entries.some(e => String(e?.id) === to)) return null
+  const change = { id: 'swap', type: 'swap', entry: Number.isInteger(ev.entryIdx) ? ev.entryIdx : -1, exId, to, ownLoad: true }
+  const p = { kind: 'adapt', activeId: A.id, changes: [change] }
+  return markAdaptStale(S, p)[0]?.stale === false ? p : null
+}
+/** Applies watchSwapChange's change to the store draft `s`. Returns whether the workout changed. */
+export function swapWatchExercise (s, ev) {
+  const p = watchSwapChange(s, ev)
+  return !!p && applyAdapt(s, p, ['swap']).applied.length > 0
+}
 const whereOf = (ev, wid = ev.wid) => ({ wid, exId: ev.exId, entryIdx: ev.entryIdx, setIdx: ev.setIdx, ...(sideOf(ev.side) ? { side: sideOf(ev.side) } : {}), ...(sidOk(ev.sid) ? { sid: ev.sid } : {}) })
 
 /** The entry an event means: by position when it still holds that exercise, else by the exercise. */
@@ -763,7 +791,7 @@ function claim (ev) {
  */
 // The events about one workout: they wait for a watch-started workout's start, and they tell that
 // the watch runs that workout.
-const WORKOUT_EVENTS = ['setDone', 'setHr', 'finish', 'discard', 'rest', 'addSet', 'removeSet', 'superset']
+const WORKOUT_EVENTS = ['setDone', 'setHr', 'finish', 'discard', 'rest', 'addSet', 'removeSet', 'superset', 'undo', 'swap']
 export function applyEvents (events, getState, now) {
   if (!Array.isArray(events)) return []
   // What the watch's events change in the workout is the watch's activity, not the phone's.
@@ -834,6 +862,30 @@ function applyEach (events, getState, now = Date.now()) {
       } else if (ev.type === 'superset' && ours) {
         if (!appHandlers?.edit) break
         appHandlers.edit(s => pairWatchSuperset(s, ev))
+      } else if (ev.type === 'swap' && ours) {
+        // An assistant's swap, as the Coach's is applied (components/WorkoutCoachSheet.jsx): a
+        // hold's timer is let go of first (it points at rows by index), and a running rest keeps
+        // pointing at its own exercise. Nothing when it no longer fits the workout.
+        if (!appHandlers?.edit) break
+        if (watchSwapChange(S, ev)) {
+          const ui = uiRef?.getState?.()
+          ui?.stopWork?.()
+          const owner = ui?.timer?.forIdx != null ? A.entries[ui.timer.forIdx]?.id : null
+          appHandlers.edit(s => swapWatchExercise(s, ev))
+          const at = owner != null ? (getState()?.S?.active?.entries || []).findIndex(e => e.id === owner) : -1
+          const timer = uiRef?.getState?.().timer
+          if (at >= 0 && timer) uiRef.setState({ timer: { ...timer, forIdx: at } })
+        }
+      } else if (ev.type === 'undo' && ours) {
+        // An assistant's "undo that": the row it names un-ticked by the workout screen's own
+        // toggle, as a tap on its tick does (the row stays, with its numbers). Not a row that is
+        // not done (any more), and not in a saved workout being edited.
+        if (!handlers) {
+          if (appHandlers?.openWorkout) appHandlers.openWorkout()
+          break
+        }
+        const hit = !A.editingWorkoutId && Number.isInteger(ev.setIdx) ? rowOf(A, ev) : null
+        if (hit && handlers.unDone) handlers.unDone(hit[0], hit[1])
       } else if (ev.type === 'setDone' && ours) {
         if (!handlers) {
           // The tick is the workout screen's to apply: open it, and the queue drains when it binds.

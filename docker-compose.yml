@@ -92,3 +92,6 @@ services:
       - ORIGIN=${ORIGIN:-}
       # The prefix under a subpath deployment, for the sign-in pointer its 401 carries.
       - BASE_PATH=${BASE_PATH:-}
+      # The user's time zone (TZ=Europe/Zurich), so "today", weekdays and weeks in the assistant's
+      # answers are the user's. Unset it stays UTC, the container's clock, as before.
+      - TZ=${TZ:-UTC}

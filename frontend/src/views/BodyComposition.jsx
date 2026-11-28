@@ -13,6 +13,8 @@ import Icon from '../components/Icon.jsx'
 import { Button, Segmented } from '../components/ui.jsx'
 import { confirmSheet } from '../sheets.jsx'
 import { ScanSummary, ScanFinding, scanNum, scanUnit, deltaText, useSeen, reducedMotion } from '../components/BodyScan.jsx'
+import TargetsCard from '../components/BodyTargets.jsx'
+import { readGoals } from '../lib/body-goals.js'
 import './BodyComposition.css'
 
 // Body composition (#inbody): the scans an InBody device wrote, read from the CSV its app exports.
@@ -312,6 +314,8 @@ export default function BodyComposition() {
 
   if (!scan) return <div className="narrow bs bc">
     {header}{picker}
+    {/* A weight goal needs no scan, so the targets show before the first one. */}
+    {readGoals(S).length > 0 && <TargetsCard S={S} />}
     <div className="card">
       <h2 style={{ margin: '0 0 6px' }}>{t('No scans yet')}</h2>
       <p className="muted small" style={{ margin: '0 0 14px' }}>{t('In the InBody app, export your results as a CSV file, then choose that file here. Every row becomes a scan, and a file you import again only adds what is new.')}</p>
@@ -345,6 +349,9 @@ export default function BodyComposition() {
       <ScanFinding scan={scan} prev={prev} />
       <Parts scan={scan} first={first.current} />
     </div>
+
+    {/* The way in to the targets (views/Targets.jsx), with or without any. */}
+    <TargetsCard S={S} />
 
     <Figure S={S} scans={scans} i={i} />
     <Trends scans={scans} i={i} />

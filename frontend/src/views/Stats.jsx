@@ -57,6 +57,7 @@ import { activityStimuli } from '../lib/activities.js'
 import { isoRun } from '../lib/bidi.js'
 import { inbodyScans } from '../lib/inbody.js'
 import { ScanSummary, ScanFinding } from '../components/BodyScan.jsx'
+import TargetsCard from '../components/BodyTargets.jsx'
 
 // Set 1 to 5 on the per-set chart — system colours, so each line keeps its hue in dark mode.
 const SET_COLORS = ['var(--blue)', 'var(--green)', 'var(--orange)', 'var(--purple)', 'var(--pink)']
@@ -977,6 +978,8 @@ export default function Stats() {
 
     {bodyOn && <section className="stats-sect" id="stats-body" data-stats-sect="body" aria-labelledby="stats-h-body">
       <h2 className="stats-sect-h" id="stats-h-body">{t('Body')}</h2>
+    {/* The body targets set through Claude, first: one tap to their paths (views/Targets.jsx). */}
+    <TargetsCard S={S} />
     {bodyScans.length > 0 && <div className="card tappable bs" {...tappable(() => nav('/body-composition'))}>
       <div className="row between" style={{ marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>{t('Body composition')}</h2>

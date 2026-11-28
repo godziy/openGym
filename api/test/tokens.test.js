@@ -120,6 +120,37 @@ test('scopedState: own sounds never, body facts only with body weight or measure
   assert.throws(() => mergeScoped(S, { sounds: [] }, { workouts: 'apply' }), e => e.code === 'scope');
 });
 
+test('body goals go with body weight or measurements, weekly reviews with workouts (the assistant\'s targets and reviews)', () => {
+  const S = { ...doc(), targetW: 80, bodyGoals: { pbf: { target: 16, _ts: 1 } }, weekReviews: { '2026-11-23': { headline: 'Good week', _ts: 1 } } };
+  // The connector a person already holds: workouts, plans, body weight and measurements at apply, notes at view.
+  const connector = { workouts: 'apply', plans: 'apply', bodyweight: 'apply', measurements: 'apply', notes: 'view' };
+  const sent = scopedState(S, connector);
+  assert.deepEqual(sent.bodyGoals, S.bodyGoals);
+  assert.deepEqual(sent.weekReviews, S.weekReviews);
+  sent.bodyGoals = { ...sent.bodyGoals, weight: { target: 78, _ts: 2 } };
+  sent.targetW = 78;
+  sent.weekReviews = { ...sent.weekReviews, '2026-11-16': { headline: 'Earlier', _ts: 2 } };
+  const { next, touched } = mergeScoped(S, sent, connector);
+  assert.equal(next.bodyGoals.weight.target, 78);
+  assert.equal(next.targetW, 78);
+  assert.equal(next.weekReviews['2026-11-16'].headline, 'Earlier');
+  assert.deepEqual(touched.sort(), ['bodyweight', 'measurements', 'workouts']);
+  // Either body category sees and sets goals; neither sees the reviews.
+  for (const scopes of [{ bodyweight: 'view' }, { measurements: 'view' }]) {
+    const r = scopedState(S, scopes);
+    assert.ok(r.bodyGoals && !('weekReviews' in r), JSON.stringify(scopes));
+  }
+  assert.deepEqual(mergeScoped(S, { bodyGoals: {} }, { measurements: 'apply' }).touched, ['measurements']);
+  assert.deepEqual(mergeScoped(S, { bodyGoals: {} }, { bodyweight: 'apply' }).touched, ['bodyweight']);
+  // Reviews: read with workouts at view, written only at apply; a plans or body token never sees them.
+  assert.ok(scopedState(S, { workouts: 'view' }).weekReviews);
+  for (const scopes of [{ plans: 'apply' }, { bodyweight: 'apply' }, { notes: 'view' }]) assert.equal('weekReviews' in scopedState(S, scopes), false);
+  assert.throws(() => mergeScoped(S, { weekReviews: {} }, { workouts: 'view' }), e => e.code === 'scope');
+  assert.throws(() => mergeScoped(S, { bodyGoals: {} }, { workouts: 'apply' }), e => e.code === 'scope');
+  // The weight goal's line is body weight's own: a measurements-only token may not move it.
+  assert.throws(() => mergeScoped(S, { targetW: 70 }, { measurements: 'apply' }), e => e.code === 'scope');
+});
+
 test('mergeScoped: writes what it may, ignores what it read back unchanged, refuses the rest', () => {
   const S = doc();
   const scopes = { workouts: 'apply', plans: 'view' };

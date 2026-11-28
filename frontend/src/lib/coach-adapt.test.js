@@ -77,6 +77,26 @@ describe('applying the Coach’s changes to the workout in progress', () => {
     expect(next.rid).toBe('push')
   })
 
+  it('an assistant\'s swap (ownLoad) opens at the new exercise\'s own last weight, or at none, not the old one\'s', () => {
+    const work = e => e.sets.filter(r => !isWarmupRow(r))
+    const p = proposal([{ type: 'swap', entry: 0, exId: BENCH, to: DBPRESS, ownLoad: true }])
+    // Never done before: the bench's 80 kg is not carried to the dumbbells.
+    const S = session()
+    applyAdapt(S, p, ids(p))
+    expect(work(S.active.entries[1]).map(r => r.w).every(w => !(w > 0))).toBe(true)
+    expect(work(S.active.entries[1]).map(r => r.r)).toEqual([5, 5])
+    // Done before: last time's weight, the plan's reps.
+    const T = session()
+    T.workouts = [{ id: 'old', d: '2026-10-01', entries: [{ id: DBPRESS, sets: [{ w: 26, r: 10, done: true }, { w: 26, r: 10, done: true }] }] }]
+    applyAdapt(T, p, ids(p))
+    expect(work(T.active.entries[1]).map(r => [r.w, r.r])).toEqual([[26, 5], [26, 5]])
+    // The Coach's own swap is as it was: the slot's planned weight goes with it.
+    const U = session()
+    const coach = proposal([{ type: 'swap', entry: 0, exId: BENCH, to: DBPRESS }])
+    applyAdapt(U, coach, ids(coach))
+    expect(work(U.active.entries[1]).map(r => r.w)).toEqual([80, 80])
+  })
+
   it('a swap of an exercise not started replaces it in place', () => {
     const S = session()
     const p = proposal([{ type: 'swap', entry: 2, exId: SQUAT, to: ROW, reps: 8 }])

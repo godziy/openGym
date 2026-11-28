@@ -130,17 +130,34 @@ preview writes with `dry_run`, save after the user agrees.
 | search_exercises | Workouts or Plans: See (the library, not your data) |
 | get_bodyweight | Body weight: See |
 | log_workout | Workouts: Change directly |
-| get_current_session, log_sets, start_session, finish_session | Workouts: Change directly |
+| get_current_session, log_sets, start_session, finish_session, undo_last_set, swap_exercise | Workouts: Change directly |
 | create_routine, update_routine, delete_routine | Plans: Change directly |
 | get_body_measurements | Body measurements: See |
 | log_body | Body weight or Body measurements: Change directly (each half needs its own) |
 | get_body_composition | Body measurements: See |
 | import_inbody_csv | Body weight and Body measurements: Change directly |
+| get_goals | Body weight or Body measurements: See |
+| set_goal, clear_goal | Body weight (the weight goal) or Body measurements (body fat, muscle, fat mass): Change directly |
+| get_week_context, get_weekly_review, get_training_context, after_workout_sweep | Workouts: See |
+| save_weekly_review | Workouts: Change directly |
 
-`log_sets` and its three companions reach the workout running in the app, which is never in the
+`log_sets` and its companions (start, finish, undo the last set, swap an exercise) reach the workout running in the app, which is never in the
 profile's document: the app leaves a snapshot of it on the server and picks up the sets, as it does
 for a watch ([mcp/README.md](../mcp/README.md#the-running-workout)). Open the app once after
 connecting; a set then shows up as soon as the app is in front.
+
+Body targets, the weekly review and planning today ([mcp/README.md](../mcp/README.md#body-targets)):
+"get me to 78 kg by March" is `set_goal`, and the weight goal is the goal line of the app's Body
+weight chart. "Write my weekly review" reads `get_week_context` and saves the review in the app with
+`save_weekly_review`, one per week, written again when you ask it to look again. "Plan today's
+workout", "what's next?" and "make today lighter" read `get_training_context` and are answered in
+the chat. "I am done with my workout" finishes the session, then reads `after_workout_sweep` (today's
+session, an estimate of body composition between scans, always called an estimate and never logged,
+the targets and the week), saves a refreshed review and sums the day up in a few lines. The same
+five requests are offered as prompts (*Plan today's workout*, *What's next?*, *Make today lighter*,
+*I am done with my workout*, *Weekly review*) to a client that shows them, each only to a token that
+may use its tools. A connector made with workouts, plans, body weight and measurements at Change
+directly needs nothing new for any of it.
 
 `update_routine` with `expected_revision` and `delete_routine` (which needs it, and
 `confirm: true`) write over exactly the revision the user saw, or not at all: a profile that moved
@@ -167,6 +184,7 @@ comes back as a conflict to read again, never a retry against data nobody looked
 | `MCP_PATH` | `/mcp` | path it answers on |
 | `MCP_ALLOWED_ORIGINS` | `ORIGIN` | browser origins allowed, comma separated |
 | `BASE_PATH` | empty | the subpath prefix, for the sign-in pointer of the 401 |
+| `TZ` | `UTC` | your time zone, e.g. `TZ=Europe/Zurich` in `.env`: what "today", the weekday and the week are in the tools' answers. Without it the container's clock decides, which is UTC |
 
 The web container reads `MCP_BACKEND` (`mcp`) and `MCP_PORT` (3100) to find it.
 

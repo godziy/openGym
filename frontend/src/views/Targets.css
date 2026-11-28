@@ -1,0 +1,101 @@
+/* Targets (views/Targets.jsx), inside `.bs` (components/BodyScan.css) for the curves, the better /
+   worse colours and the reduced-motion switch. Motion: once, when the path card is first on
+   screen and again for each target chosen (`.in`): the path draws, then the readings' line, then
+   the markers and labels fade in. Transform, opacity and stroke-dashoffset only. The chart is
+   drawn left to right in every language; the text around it follows the reading direction. */
+.tp .card{margin-bottom:12px}
+.tp-lead{font-size:var(--fs-title3);font-weight:600;letter-spacing:-.02em;line-height:1.25;margin:0 2px 14px;overflow-wrap:anywhere}
+.tp-lead span{color:var(--label-2);font-weight:400}
+
+/* The targets as tabs: hairlines are the container showing through the gaps */
+.tp-tabs{display:grid;gap:var(--hair);background:var(--sep);border-radius:var(--r-card);overflow:hidden;margin-bottom:12px}
+.tp-tab{position:relative;display:flex;flex-direction:column;align-items:flex-start;min-width:0;padding:11px 12px 12px;background:var(--surface);border:0;color:inherit;font:inherit;text-align:start;
+  transition:background var(--fast) var(--ease),transform var(--fast) var(--bs-out)}
+.tp-tab.on{background:var(--surface-2)}
+.tp-tab.on::before{content:'';position:absolute;inset-inline:12px;top:0;height:2px;background:var(--acc);border-radius:0 0 2px 2px}
+.tp-tab:active{transform:scale(var(--press-scale-card))}
+.tp-tab-l{font-size:var(--fs-caption);color:var(--label-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tp-tab-v{font-size:var(--fs-title3);font-weight:600;letter-spacing:-.02em;margin-top:2px;white-space:nowrap}
+.tp-tab-v small{font-size:var(--fs-caption);color:var(--label-2);font-weight:400;margin-inline-start:1px}
+.tp-tab-s{font-size:var(--fs-caption);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+
+/* The path card */
+.tp-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.tp .tp-head h2{font-size:var(--fs-body);font-weight:600;margin:0;letter-spacing:var(--ls-body);color:var(--label);text-transform:none;min-width:0}
+.tp-due{font-size:var(--fs-footnote);color:var(--label-2)}
+.tp-answer{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin:10px 0 2px}
+.tp-v{font-size:2.125rem;font-weight:700;letter-spacing:-.03em;line-height:1}
+.tp-v small{font-size:var(--fs-callout);color:var(--label-2);font-weight:400;margin-inline-start:2px}
+.tp-g{font-size:var(--fs-subhead);font-weight:600}
+.tp-answer-s{font-size:var(--fs-footnote);color:var(--label-2)}
+
+.tp-chart{display:block;width:100%;height:210px;margin-top:12px;touch-action:pan-y;cursor:crosshair;-webkit-user-select:none;user-select:none}
+.tp-chart text{font-size:11px;fill:var(--label-2)}
+.tp-grid{stroke:var(--sep);stroke-width:.5}
+.tp-today{stroke:var(--label-3);stroke-width:1}
+.tp-pline{stroke:var(--label-3);stroke-width:1.5;fill:none}
+.tp-pdash{stroke:var(--surface);stroke-width:2.5;stroke-dasharray:3 5;fill:none}
+.tp-level{stroke:var(--label-3);stroke-width:1.5;stroke-dasharray:4 4}
+.tp-ring{fill:none;stroke:var(--label);stroke-width:1.5}
+.tp-ptoday{fill:var(--surface);stroke:var(--label-2);stroke-width:1.5}
+.tp-chart .tp-ink{fill:var(--label);font-weight:600}
+.tp-you{stroke:var(--acc);stroke-width:2;fill:none;stroke-linejoin:round;stroke-linecap:round}
+.tp-pt{fill:var(--acc)}
+.tp-me{fill:var(--label);stroke:var(--acc);stroke-width:2}
+.tp-proj{stroke:var(--acc);stroke-width:2;stroke-dasharray:1 5;stroke-linecap:round;opacity:.7}
+.tp-gap{stroke-width:2}
+.tp-gap.good{stroke:var(--acc)}
+.tp-gap.bad{stroke:var(--red)}
+.tp-chart .tp-gap-t{font-weight:600}
+.tp-chart .tp-gap-t.good{fill:var(--green-ink,var(--green))}
+.tp-chart .tp-gap-t.bad{fill:var(--red)}
+.tp-scrub{stroke:var(--label);stroke-width:1;opacity:.5}
+/* The entrance: the path draws, then the readings, then the markers and labels arrive. */
+.tp-draw{stroke-dasharray:1;stroke-dashoffset:1}
+.tp-card.in .tp-draw{stroke-dashoffset:0;transition:stroke-dashoffset 700ms var(--bs-expo)}
+.tp-card.in .tp-draw.b{transition-delay:450ms}
+.tp-fade{opacity:0}
+.tp-card.in .tp-fade{opacity:1;transition:opacity 320ms var(--bs-out) 950ms}
+.tp-card.in .tp-proj.tp-fade{opacity:.7}
+
+.tp-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:var(--fs-caption);color:var(--label-2);margin-top:8px}
+.tp-legend span{display:inline-flex;align-items:center;gap:6px}
+.tp-legend i{width:14px;height:0;border-top:2px solid var(--acc)}
+.tp-legend i.path{border-top:2px dashed var(--label-3)}
+.tp-legend i.proj{border-top:2px dotted var(--acc);opacity:.7}
+.tp-readout{font-size:var(--fs-footnote);color:var(--label-2);margin-top:8px;min-height:18px}
+.tp-readout b{color:var(--label);font-weight:600}
+
+.tp-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:14px;border-top:var(--hair) solid var(--sep);padding-top:12px}
+.tp-strip>div{padding:0 10px;border-inline-start:var(--hair) solid var(--sep);min-width:0}
+.tp-strip>div:first-child{border-inline-start:0;padding-inline-start:0}
+.tp-sl,.tp-ss{font-size:var(--fs-caption);color:var(--label-2)}
+.tp-sv{font-size:var(--fs-callout);font-weight:600;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Checkpoints */
+.tp-cap{font-size:var(--fs-footnote);font-weight:400;color:var(--label-2);margin:18px 4px 8px}
+.tp-list{background:var(--surface);border-radius:var(--r-card);overflow:hidden;margin-bottom:12px}
+.tp-cp{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:baseline;padding:11px var(--pad);border-bottom:var(--hair) solid var(--sep);font-size:var(--fs-subhead)}
+.tp-cp:last-child{border-bottom:0}
+.tp-cp-d small{display:block;font-size:var(--fs-caption);color:var(--label-2);margin-top:1px}
+.tp-cp-v{font-weight:600;white-space:nowrap}
+.tp-cp-got{font-size:var(--fs-footnote);white-space:nowrap;min-width:72px;text-align:end}
+.tp-cp.now{background:var(--surface-2)}
+.tp-cp.past .tp-cp-d,.tp-cp.past .tp-cp-v{color:var(--label-2)}
+
+.tp-notice{display:flex;gap:10px;align-items:flex-start;font-size:var(--fs-footnote);color:var(--label-2);background:var(--surface);border-radius:var(--r-card);padding:12px var(--pad);margin-bottom:12px;line-height:1.4}
+.tp-notice svg{flex:none;color:var(--orange);margin-top:1px}
+.tp-hint{font-size:var(--fs-footnote);color:var(--label-2);line-height:1.45;margin:14px 4px 0}
+.tp-hint-in{font-size:var(--fs-subhead);color:var(--label-2);line-height:1.45;margin:0}
+
+@media (max-width:340px){.tp-cp{gap:8px}.tp-cp-got{min-width:0}.tp-v{font-size:1.875rem}}
+
+/* Between scans: the estimate (lib/body-estimate.js) is the dotted line, a soft band and a hollow
+   marker at today; it arrives with the markers' fade, after the measured line has drawn. */
+.tp-band{stroke:var(--acc);stroke-width:7;stroke-linecap:round}
+.tp-card.in .tp-band.tp-fade{opacity:.22}
+.tp-estpt{fill:var(--surface);stroke:var(--acc);stroke-width:2}
+.tp-est{fill:none}
+/* How today's estimate was made: the steps, then two quiet lines */
+.tp-step{grid-template-columns:minmax(0,1fr) auto}
+.tp-note{display:block;font-size:var(--fs-footnote);color:var(--label-2);line-height:1.4}

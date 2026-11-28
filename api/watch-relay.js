@@ -33,9 +33,20 @@ export const EVENT_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
 export const EVENT_TYPES = new Set(['start', 'setDone', 'setHr', 'finish', 'discard', 'watchStatus', 'weighIn']);
 // What an AI assistant may send into the same mailbox with a scoped token that holds Workouts at
 // "Change directly" (docs/API_TOKENS.md, "The live workout"): start a session, log a set into the
-// running one, pair exercises as a superset, finish and save. Never a discard: what was logged
-// is thrown away in the app, by the person, or not at all.
-export const ASSISTANT_EVENT_TYPES = new Set(['start', 'setDone', 'superset', 'finish']);
+// running one, pair exercises as a superset, un-tick the last set (`undo`), swap an exercise
+// (`swap`), finish and save. Never a discard: what was logged is thrown away in the app, by the
+// person, or not at all.
+export const ASSISTANT_EVENT_TYPES = new Set(['start', 'setDone', 'superset', 'undo', 'swap', 'finish']);
+// The types an app applies only from its ASSIST_VERSION 2 (frontend/src/lib/watch-sync.js), said in
+// its snapshot as `assist`: an older app would take them for nothing and let them go.
+export const ASSIST_V2_TYPES = new Set(['undo', 'swap']);
+
+/** What an assistant may queue now: without the `assist` 2 types while the page's snapshot does not say it applies them. */
+export function assistantTypesFor(box) {
+  let assist = 0;
+  try { assist = Number(JSON.parse(box?.snapshot || 'null')?.assist) || 0; } catch { assist = 0; }
+  return assist >= 2 ? ASSISTANT_EVENT_TYPES : new Set([...ASSISTANT_EVENT_TYPES].filter(t => !ASSIST_V2_TYPES.has(t)));
+}
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 12;
@@ -152,11 +163,19 @@ export function putSnapshot(box, json, now = Date.now()) {
   return true;
 }
 
+const shortId = v => (typeof v === 'string' && v.length > 0 && v.length <= 80) || (Number.isInteger(v) && v >= 0);
+// An assistant's undo names the row it un-ticks, its swap the exercise and the one it becomes.
+const SHAPES = {
+  undo: ev => typeof ev.wid === 'string' && !!ev.wid && shortId(ev.exId) && Number.isInteger(ev.setIdx) && ev.setIdx >= 0 && ev.setIdx < 100,
+  swap: ev => typeof ev.wid === 'string' && !!ev.wid && shortId(ev.exId) && typeof ev.to === 'string' && shortId(ev.to) && ev.to !== String(ev.exId),
+};
+
 // One event from the watch that holds up: an object with a short string id and a known type, small.
 function eventOk(ev, types = EVENT_TYPES) {
   if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return false;
   if (typeof ev.id !== 'string' || !ev.id || ev.id.length > 80) return false;
   if (!types.has(ev.type)) return false;
+  if (SHAPES[ev.type] && !SHAPES[ev.type](ev)) return false;
   try { return Buffer.byteLength(JSON.stringify(ev)) <= EVENT_MAX_BYTES; } catch { return false; }
 }
 

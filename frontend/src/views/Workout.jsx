@@ -2451,6 +2451,14 @@ function ActiveWorkout() {
       } else watchRest()
       if (at || hr) mutEntry(idx, en => { const set = en.sets[i]; if (!(oneSide ? set?.sides?.[oneSide]?.done : set?.done)) return; if (at) set.at = at; if (hr) set.hr = hr })
     },
+    // An assistant's "undo that" (lib/watch-sync.js): the row un-ticked through this same toggle,
+    // each side of a per-side row that is done, as tapping its ticks does. A row not done is left.
+    unDone: (idx, i) => {
+      const rowNow = () => useStore.getState().S.active?.entries?.[idx]?.sets?.[i]
+      const row = rowNow()
+      if (!row || useStore.getState().S.active?.editingWorkoutId) return
+      if (isSideSet(row)) { for (const side of ['L', 'R']) if (rowNow()?.sides?.[side]?.done) toggleRef.current(idx, i, side) } else if (row.done) toggleRef.current(idx, i)
+    },
     finish: opts => { if (!useStore.getState().S.active?.editingWorkoutId) finishWorkoutNow(opts) },
     discard: () => { if (!useStore.getState().S.active?.editingWorkoutId) discardNow() },
     // The watch ended the workout as forgotten while it was being logged here (#904): kept running.

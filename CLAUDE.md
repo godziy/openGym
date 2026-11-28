@@ -119,6 +119,22 @@ machine, never in CI (see "Exercise media" below and docs/APP_STORES.md).
   where a value stands among the scans, left against right, the parts of the weight, the figure's
   five parts) is worked out in `lib/inbody.js`; the MCP tools `import_inbody_csv` and
   `get_body_composition` use the same file.
+- **Assistant targets, reviews and planning (`lib/body-goals.js`, `lib/week-review.js`,
+  `lib/training-context.js`, `lib/group-sets.js`)**: no screens yet, only the MCP tools
+  (`mcp/src/goal-tools.js`, `review-tools.js`, `plan-tools.js`, prompts in `prompts.js`). Body
+  targets are `S.bodyGoals` and weekly reviews `S.weekReviews`, both stamped maps (an entry per
+  metric or per week start, `_ts` of its own, cleared as `{ _ts }`), in `STAMPED_MAPS` and
+  `OWN_MERGE` on both sides (sync-merge.js, api/sync-stamps.js). The weight goal's target is
+  `targetW`, the Body weight chart's goal line: the goal entry adds start, deadline and note only
+  while its target still matches it. Tokens: `bodyGoals` with either body category, `weekReviews`
+  with workouts. The two contexts are kept small on purpose (size tests: 3 KB and 4 KB).
+- **Estimates between scans (`lib/body-estimate.js`)**: today's body weight, body fat, muscle and
+  fat mass worked out on the spot from the latest InBody scan, the workouts since, a drift learned
+  from the profile's own scans and the latest weigh-in, with a give-or-take from backtests against
+  past scans. A pure function of the profile: never stored, never synced, never written into the
+  weight log, scans or measurements, and always labelled an estimate. Every assumed number is in
+  `ESTIMATE_ASSUMPTIONS`. Used by the MCP tool `after_workout_sweep` (`mcp/src/sweep-tools.js`),
+  beside old readings in `get_goals` and the contexts (`goalEstimate`), and by the Targets screen.
 - **`views/`**: one file per screen, routed by `react-router-dom` from `App.jsx`.
 - **`sheets.jsx`**: the bottom sheets (exercise picker, exercise config, workout detail, plan
   import...). It is large; a new sheet can go into `components/` as its own file.

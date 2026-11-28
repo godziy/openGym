@@ -1,0 +1,26 @@
+/* The Targets card (components/BodyTargets.jsx) on Stats → Body and the Body composition screen.
+   The card carries `.bs` (components/BodyScan.css) for the curves, the better / worse colours and
+   the reduced-motion switch. Motion: once, when the card is first on screen (`.in`), each fill
+   grows from the start; transform only. The small tracks run left to right in every language. */
+.tg-card{cursor:pointer;transition:transform var(--fast) var(--ease)}
+.tg-card:active{transform:scale(var(--press-scale-card))}
+.tg-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;min-height:28px}
+.tg-card .tg-top h2{font-size:var(--fs-body);font-weight:600;margin:0;letter-spacing:var(--ls-body);color:var(--label);text-transform:none}
+.tg-top-s{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-footnote);color:var(--label-2);text-align:end}
+.tg-chev{flex:none;color:var(--label-3)}
+.tg-empty .tg-top{margin-bottom:4px}
+.tg-hint{font-size:var(--fs-footnote);color:var(--label-2);line-height:1.45;margin:0}
+
+.tg-row{padding:10px 0;border-bottom:var(--hair) solid var(--sep)}
+.tg-row:last-child{border-bottom:0;padding-bottom:0}
+.tg-row-a{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:var(--fs-subhead);min-width:0}
+.tg-row-n{min-width:0;overflow-wrap:anywhere}
+.tg-row-n b{font-weight:600}
+.tg-row-s{flex:none;font-size:var(--fs-footnote);font-weight:600;white-space:nowrap}
+.tg-arrow{color:var(--label-3);display:inline-block}
+[dir="rtl"] .tg-arrow{transform:scaleX(-1)}
+.tg-mini{position:relative;height:4px;border-radius:2px;background:var(--surface-3);margin-top:9px}
+.tg-mini i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--acc);transform-origin:left;transform:scaleX(0);transition:transform 800ms var(--bs-expo)}
+.tg-card.in .tg-mini i{transform:scaleX(1)}
+.tg-mini u{position:absolute;top:-4px;width:1.5px;height:12px;margin-left:-.75px;background:var(--label-2);text-decoration:none}
+.tg-est{font-size:var(--fs-caption);color:var(--label-2);font-weight:400}

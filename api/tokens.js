@@ -49,6 +49,10 @@ export const KEY_CATEGORY = {
   measurements: ['measurements'], customMeasurements: ['measurements'], measurementEnabled: ['measurements'],
   dayNotes: ['notes'], exNotes: ['notes'], gymNotes: ['notes'], journalFolders: ['notes'],
   recoverySessions: ['workouts'], activities: ['workouts'],
+  // An assistant's weekly review of the training (frontend lib/week-review.js) goes with the workouts
+  // it is about; body targets (lib/body-goals.js) with the body data they are measured against, either
+  // category, as heightCm is: a connector that may change body weight or measurements may set them.
+  weekReviews: ['workouts'], bodyGoals: ['bodyweight', 'measurements'],
   // Body facts the Tools page and the strength levels read (v1.4.5): personal, so not a setting
   // that rides along with a plans-only token.
   heightCm: ['bodyweight', 'measurements'], birthYear: ['bodyweight', 'measurements'], sex: ['bodyweight', 'measurements'],

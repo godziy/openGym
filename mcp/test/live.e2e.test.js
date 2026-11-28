@@ -3,7 +3,7 @@
 // (its snapshot up, its look into the mailbox, its acknowledgement), which is all the page does
 // there. What the page then does with the events is frontend/src/lib/watch-sync*.test.js.
 // Needs api/'s dependencies, like http.e2e.test.js.
-import { describe, test, expect, beforeAll, afterAll } from 'vitest'
+import { describe, test, expect, beforeAll, afterAll, vi } from 'vitest'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -156,10 +156,47 @@ describe.skipIf(!HAVE_API)('the running workout and body data over MCP', () => {
     await client.close()
   })
 
+  test('undo_last_set and swap_exercise: queued for an app that applies them, refused in words for one that does not', async () => {
+    const client = await connect(await makeToken(A, { workouts: 'apply' }))
+    const names = (await client.listTools()).tools.map(t => t.name)
+    expect(names).toEqual(expect.arrayContaining(['undo_last_set', 'swap_exercise']))
+    await page(A, 'GET', '/api/watch/events')
+    const entries = () => [
+      { id: '0025', name: 'Barbell Bench Press', mode: 'reps', sets: [{ ...row(60, 8), done: true, at: Date.now() - 5000, sid: 'b1' }, row(60, 8)] },
+      { id: '0294', name: 'Dumbbell Biceps Curl', mode: 'reps', sets: [row(12, 12), row(12, 12)] },
+    ]
+    const running = { id: 'w-undo', name: 'Push', start: Date.now() - 60000, unit: 'kg', cur: 0, entries: entries() }
+
+    // An app from before ASSIST_VERSION 2: nothing is queued, and the answer says to update.
+    await page(A, 'PUT', '/api/watch/snapshot', { json: SNAP(running) })
+    expect(await call(client, 'undo_last_set')).toMatchObject({ undone: false, update_app: true })
+    expect(await call(client, 'swap_exercise', { from: 'curls', to: 'hammer curl' })).toMatchObject({ swapped: false, update_app: true })
+    expect((await page(A, 'GET', '/api/watch/events')).events).toEqual([])
+
+    // An app that applies them.
+    await page(A, 'PUT', '/api/watch/snapshot', { json: JSON.stringify({ ...JSON.parse(SNAP(running)), assist: 2 }) })
+    const undone = await call(client, 'undo_last_set')
+    expect(undone).toMatchObject({ undone: true, exercise: { id: '0025', name: 'Barbell Bench Press' }, set: 1, was: { reps: 8, weight: 60, unit: 'kg' } })
+    expect(await call(client, 'undo_last_set')).toMatchObject({ undone: false, duplicate: true })
+    const swapped = await call(client, 'swap_exercise', { from: 'curls', to: '0289' })
+    expect(swapped).toMatchObject({ swapped: true, placed: 'in_place', from: { id: '0294' }, to: { id: '0289', sets_moved: 2, last_weight: null } })
+    const box = await page(A, 'GET', '/api/watch/events')
+    expect(box.events.map(e => [e.type, e.wid, e.exId, e.entryIdx, e.setIdx, e.sid, e.to])).toEqual([
+      ['undo', 'w-undo', '0025', 0, 0, 'b1', undefined],
+      ['swap', 'w-undo', '0294', 1, undefined, undefined, '0289'],
+    ])
+    // Until the app takes them they are laid over its snapshot.
+    const laid = await call(client, 'get_current_session')
+    expect(laid.exercises.map(e => [e.id, e.done, e.open])).toEqual([['0025', 0, 2], ['0289', 0, 2]])
+    await page(A, 'POST', '/api/watch/ack', { ids: box.events.map(e => e.id) })
+    expect(stored(A).workouts).toEqual([])
+    await client.close()
+  })
+
   test('a token without Change directly for workouts gets none of it', async () => {
     const client = await connect(await makeToken(A, { workouts: 'view', plans: 'apply' }))
     const names = (await client.listTools()).tools.map(t => t.name)
-    for (const n of ['get_current_session', 'log_sets', 'start_session', 'finish_session', 'log_body']) expect(names).not.toContain(n)
+    for (const n of ['get_current_session', 'log_sets', 'start_session', 'finish_session', 'undo_last_set', 'swap_exercise', 'log_body']) expect(names).not.toContain(n)
     await client.close()
   })
 
@@ -251,5 +288,98 @@ describe.skipIf(!HAVE_API)('the running workout and body data over MCP', () => {
     expect(refused.error).toMatch(/ESCOPE.*Body measurements/)
     expect((await call(viewer, 'get_body_composition')).count).toBe(0)
     await viewer.close()
+  })
+
+  test('goals, the weekly review and the two contexts, through the token the connector holds, and only what it may change', async () => {
+    const client = await connect(await makeToken(A, { workouts: 'apply', plans: 'apply', bodyweight: 'apply', measurements: 'apply', notes: 'view' }))
+    const names = (await client.listTools()).tools.map(t => t.name)
+    expect(names).toEqual(expect.arrayContaining(['set_goal', 'get_goals', 'clear_goal', 'get_week_context', 'save_weekly_review', 'get_weekly_review', 'get_training_context']))
+    expect((await client.listPrompts()).prompts.map(p => p.name)).toEqual(['plan_today', 'whats_next', 'make_today_lighter', 'workout_done', 'weekly_review'])
+    const before = stored(A)._rev
+    const localIso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+    const by = localIso(new Date(Date.now() + 100 * 86400000))
+
+    // A weight goal is the app's goal line: the same number get_bodyweight reads.
+    const set = await call(client, 'set_goal', { metric: 'weight', target: 70, by, note: 'for the summer' })
+    expect(set).toMatchObject({ saved: true, revision: before + 1, goal: { metric: 'weight', target: 70, unit: 'kg', by, now: { value: 72.4, date: '2026-10-20', from: 'weigh-in' }, start: { value: 72.4 } } })
+    expect(stored(A).targetW).toBe(70)
+    expect(stored(A).bodyGoals.weight).toMatchObject({ target: 70, by, note: 'for the summer' })
+    expect((await call(client, 'get_bodyweight')).goal).toBe(70)
+    const fat = await call(client, 'set_goal', { metric: 'body_fat_percent', target: 15 })
+    expect(fat.goal).toMatchObject({ now: { value: 20, date: '2026-03-10', from: 'scan' }, to_go: -5, verdict: 'no deadline' })
+    expect(fat.goal.stale).toMatch(/^The latest scan is \d+ days old\.$/)
+    expect((await call(client, 'get_goals')).goals.map(g => g.metric)).toEqual(['weight', 'body_fat_percent'])
+    expect(await call(client, 'clear_goal', { metric: 'weight' })).toMatchObject({ cleared: true, revision: before + 3 })
+    expect(stored(A).targetW).toBeNull()
+    expect((await call(client, 'get_bodyweight')).goal).toBeNull()
+    expect((await call(client, 'get_goals')).goals.map(g => g.metric)).toEqual(['body_fat_percent'])
+
+    // The weekly review: the context, a review saved, read back, saved over.
+    const week = await call(client, 'get_week_context', { week: 'this' })
+    expect(week.week.start <= localIso(new Date())).toBe(true)
+    expect(week.goals.map(g => g.metric)).toEqual(['body_fat_percent'])
+    expect(JSON.stringify(week).length).toBeLessThan(3000)
+    const saved = await call(client, 'save_weekly_review', { headline: 'A quiet week.', changed: ['No sessions logged'], next: ['Two sessions'] })
+    expect(saved).toMatchObject({ saved: true, replaced: false, review: { week: week.week.start, by: 'claude', headline: 'A quiet week.' } })
+    expect(stored(A).weekReviews[week.week.start]).toMatchObject({ headline: 'A quiet week.', changed: ['No sessions logged'] })
+    expect((await call(client, 'save_weekly_review', { headline: 'Looked again.', changed: ['Nothing new'], next: ['Two sessions'] })).replaced).toBe(true)
+    expect(await call(client, 'get_weekly_review')).toMatchObject({ review: { week: week.week.start, headline: 'Looked again.' }, weeks: [week.week.start] })
+    expect((await call(client, 'get_week_context')).saved_review.headline).toBe('Looked again.')
+    const tooLong = await call(client, 'save_weekly_review', { headline: 'x'.repeat(141), changed: ['a'], next: ['b'] })
+    expect(tooLong).toMatchObject({ saved: false, problems: [{ field: 'headline' }] })
+
+    // Planning today: the context only reads.
+    const rev = stored(A)._rev
+    const plan = await call(client, 'get_training_context', { minutes: 90 })
+    expect(plan).toMatchObject({ time_budget_min: 90, today: { date: expect.any(String) } })
+    expect(plan.goals).toEqual([expect.stringMatching(/^Body fat 20%, goal 15%: no deadline \(doing -0\.31\)\. The latest scan is \d+ days old\. Estimated today, not measured: [\d.]+% give or take [\d.]+, from the 2026-03-10 scan\.$/)])
+    expect(JSON.stringify(plan).length).toBeLessThan(4000)
+    expect(stored(A)._rev).toBe(rev)
+    const prompt = await client.getPrompt({ name: 'plan_today', arguments: { minutes: '90' } })
+    expect(prompt.messages[0].content.text).toMatch(/get_training_context with minutes: 90/)
+    await client.close()
+
+    // A token with body weight only at "Change directly": a weight goal yes, body fat refused in words,
+    // and with workouts at "See" no review is offered to save.
+    const narrow = await connect(await makeToken(B, { workouts: 'view', bodyweight: 'apply', measurements: 'view' }))
+    const offered = (await narrow.listTools()).tools.map(t => t.name)
+    expect(offered).toEqual(expect.arrayContaining(['set_goal', 'get_goals', 'get_week_context', 'get_weekly_review', 'get_training_context']))
+    expect(offered).not.toContain('save_weekly_review')
+    expect((await narrow.listPrompts()).prompts.map(p => p.name)).toEqual(['plan_today', 'whats_next', 'make_today_lighter'])
+    const revB = stored(B)._rev
+    const refused = await call(narrow, 'set_goal', { metric: 'body_fat_percent', target: 15 })
+    expect(refused.error).toMatch(/^ESCOPE: this connection may not change Body measurements: reconnect the assistant/)
+    expect(stored(B)._rev).toBe(revB)
+    expect(await call(narrow, 'set_goal', { metric: 'weight', target: 78 })).toMatchObject({ saved: true })
+    expect(stored(B).targetW).toBe(78)
+    await narrow.close()
+  })
+
+  test('after_workout_sweep: the estimate between scans, read only, never written', async () => {
+    // A Saturday morning, pinned for the MCP side (the api keeps its own clock).
+    vi.useFakeTimers({ now: new Date('2026-11-28T09:00:00').getTime(), toFake: ['Date'] })
+    try {
+      const client = await connect(await makeToken(A, { workouts: 'apply', plans: 'apply', bodyweight: 'apply', measurements: 'apply', notes: 'view' }))
+      expect((await client.listTools()).tools.map(t => t.name)).toContain('after_workout_sweep')
+      expect((await client.listPrompts()).prompts.map(p => p.name)).toContain('workout_done')
+      const before = stored(A)
+      const r = await call(client, 'after_workout_sweep')
+      expect(r.date).toBe('2026-11-28')
+      expect(r.estimate.from_scan).toMatchObject({ date: '2026-03-10', weight: 70, fat: 14 })
+      expect(r.estimate.today.fat.kind).toBe('estimate')
+      expect(r.estimate.today.fat.range).toBeGreaterThan(0)
+      // The weigh-in of 20 October corrects it; the estimate is not a weigh-in of its own.
+      expect(r.estimate.working.weight.find(s => s.step === 'weigh-in')).toMatchObject({ date: '2026-10-20', weight: 72.4 })
+      expect(r.estimate.about).toMatch(/never log it/)
+      const pbf = r.goals.find(g => g.metric === 'body_fat_percent')
+      expect(pbf).toMatchObject({ now: { value: 20, date: '2026-03-10' }, estimate_today: { kind: 'estimate', from_scan: '2026-03-10' } })
+      expect(r.week.week.start).toBe('2026-11-23')
+      expect(typeof r.review_saved_this_week).toBe('boolean')
+      // Nothing was written: not the revision, not the weigh-ins, not the scans.
+      expect(stored(A)).toEqual(before)
+      const goals = await call(client, 'get_goals')
+      expect(goals.about_estimates).toMatch(/not a measurement/)
+      await client.close()
+    } finally { vi.useRealTimers() }
   })
 })

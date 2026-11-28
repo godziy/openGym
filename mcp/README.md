@@ -68,7 +68,7 @@ the server's stderr.
 
 ## Tools
 
-Fourteen read-only tools, and nine that write:
+Nineteen read-only tools, and fourteen that write:
 
 | Tool | What it answers |
 |---|---|
@@ -89,9 +89,19 @@ Fourteen read-only tools, and nine that write:
 | `log_sets` | *Writes.* "Did 8 at 60 on bench" → ticked in the workout on your screen, as if you had tapped it: the next open set, a new set, or the exercise added. Per-side sets and supersets too. |
 | `start_session` | *Writes.* Starts today's planned session, a routine by name, or a freestyle session in the app. |
 | `finish_session` | *Writes.* Finishes and saves the running workout, as the Finish button does. Only with `confirm: true`. |
+| `undo_last_set` | *Writes.* "Undo that" → the set done last (or the last one of an exercise) un-ticked in the running workout, as un-ticking it in the app does: the row stays, open, with its numbers. The same call twice un-ticks one set. |
+| `swap_exercise` | *Writes.* "Swap bench for dumbbell press" → as the app's Coach swaps: done sets stay with the old exercise, its open sets move to the new one, at the weight you last used on it. |
 | `log_workout` | *Writes.* "I did dumbbell curls, 12 kg, 12/12/10" → a logged session in your history, on every device. Cardio too: "20 min treadmill at 3.5 mph, incline 7". Per-side sets (`left`, `right`) and supersets (one `superset` label on the exercises done in turns). For a session that is over and was not tracked in the app. Needs pairing or a token: [Logging workouts](#logging-workouts). |
 | `log_body` | *Writes.* A weigh-in, body measurements, and the numbers of a body-composition report (an InBody sheet, a smart scale): body fat is the built-in field, muscle mass, visceral fat and the rest become fields of your own. [Body data](#body-data). |
 | `import_inbody_csv` | *Writes.* The CSV the InBody app exports, whole: every row becomes a scan on the app's Body composition screen and its weight a weigh-in. A file sent again only adds its new rows. [Body composition](#body-composition) |
+| `get_goals` | My body targets measured as of today: where I started, the latest weigh-in or scan, what is left, the pace the deadline needs against the pace I have, and a verdict (reached, ahead, on track, behind, no deadline, no data). [Body targets](#body-targets) |
+| `set_goal` | *Writes.* "Get me to 78 kg by March", "15 % body fat": a weight, body fat percent, skeletal muscle mass or body fat mass to reach, with a deadline and a note. The weight goal is the goal line on the Body weight chart. |
+| `clear_goal` | *Writes.* Takes one target away (the weight goal's line with it). |
+| `get_week_context` | The facts of one week against the week before, under 3 KB: sessions, sets per muscle group, records, cardio, the weigh-ins' mean, the plan against what was done, the targets, the latest scan in one line. [Weekly review](#weekly-review) |
+| `save_weekly_review` | *Writes.* The review written from that, filed in the app: a headline, what changed, what to do next week, the targets. One per week; saving the week again replaces it. |
+| `get_weekly_review` | The latest saved review, or one week's, with the weeks that have one. |
+| `get_training_context` | For "plan today's workout", "what's next?", "make today lighter": today and its plan, this week day by day, last week per group, how rested each group is, the targets, the body in a line, the time there is, and my own exercises per group with how they went last time, about 4 KB. [Planning today](#planning-today) |
+| `after_workout_sweep` | Once a workout is over: today's session, today's estimate of weight, body fat, muscle and fat mass between scans with its give-or-take and how it was worked out, the targets with the gap to their path, the week as `get_week_context` gives it, and whether the week has a review. Reads only. [Estimates between scans](#estimates-between-scans) |
 | `create_routine` | *Writes.* "Squat 5 × 5 at 100 kg, plank 3 × 60 s, Tuesdays and Fridays" → a routine in your plan. |
 | `update_routine` | *Writes.* Rename, replace or append exercises, move to other weekdays; every slot keeps the settings you did not mention. `expected_revision` makes it all-or-nothing against what you saw. |
 | `delete_routine` | *Writes.* Only with `confirm: true` and the `expected_revision` from `get_routine`. |
@@ -202,6 +212,19 @@ added to the session when it is not in it. The rest timer starts, a record is ma
 saves it like any other session. `start_session` starts today's plan, a routine or a freestyle
 session; `finish_session` saves it; `get_current_session` reads it.
 
+> "Undo that." "Swap bench for dumbbell press, the bench is taken."
+
+`undo_last_set` un-ticks the set done last, or the last one of `exercise`, through the workout
+screen's own toggle: the row stays in the workout, open, with its weight and reps (a planned set and
+one added beyond the plan alike), and the next set logged goes into it. A rest timer it started
+keeps running. The same call again within half a minute un-ticks nothing more (`allow_repeat: true`
+un-ticks the set before it). `swap_exercise` swaps an exercise of the session for one from the
+library the way the app's Coach does (frontend/src/lib/coach-adapt.js): the sets already done stay
+with the old exercise, its open work sets move to the new one (as many, with the plan's reps, at the
+weight you last used on the new exercise, none when you never did it), in its place when it was not
+started (in its superset), else right after it and its superset, on its own. A library exercise
+only, one that is not in the session yet, and cardio for cardio.
+
 How it gets there: the running workout is never in the profile's document, it stays on the device
 that runs it. The app already talks to watches through a mailbox on your own server
 (docs/ZEPP_OS.md); a scoped token that holds Workouts at **Change directly** reaches the same
@@ -217,7 +240,8 @@ mailbox, so to the app the assistant is one more watch. That is why:
 - A stock app from before this (the App Store or Play build, until it ships there) takes plain
   sets, holds and sides of exercises that are already per side. Supersets, cardio and switching an
   exercise to per side from the assistant need the app this repository builds, which your own
-  server serves as the web app. The tools say which it is talking to.
+  server serves as the web app; undo and swap need it at `ASSIST_VERSION` 2 or later (its snapshot
+  says `assist`), and the server queues neither for an older one. The tools say which it is talking to.
 
 At most 300 sets an hour per token (`TOKEN_LIVE_PER_HOUR` on the api).
 
@@ -236,6 +260,71 @@ is left out, never stored as a zero. `get_body_composition` reads the scans back
 changed since the one before.
 
 It needs Body weight and Body measurements at "Change directly", like `log_body`.
+
+## Body targets
+
+`set_goal` keeps one target per metric: body weight (in the profile's unit), body fat percent,
+skeletal muscle mass and body fat mass (kg), each with an optional deadline and a one-line note
+(lib/body-goals.js). Where you stand when it is set is kept as the start, so `get_goals` can say
+how far along you are; the same target set again only changes its deadline or note. The current
+value is the latest weigh-in for weight and the latest InBody scan for the rest, with the check-in's
+body fat field when there is no scan. The pace you have is the four-week trend of the weigh-ins,
+or the last two scans a week apart or more; a reading that is old says so (`stale`), so the
+assistant does not talk about a scan from two months ago as today's body.
+
+The weight goal is the goal line the app already draws on the Body weight chart (`targetW`, which
+`get_bodyweight` reports): setting it moves that line, clearing it takes it away, and a line moved
+in the app is the target from then on, without the old start and deadline. A weight goal needs Body
+weight at "Change directly", the others Body measurements; a connector holding both, as the one the
+assistant sign-in makes does, needs nothing new.
+
+## Weekly review
+
+`get_week_context` reads one week (`this`, `last` or any date in it, in the profile's own week)
+against the week before: sessions with their time and volume, working sets per muscle group (the
+muscle model of the app's maps), records, cardio minutes, the weigh-ins' mean, the week plan's days
+against the days trained, the targets with their verdicts, and the latest scan as one line, never
+the whole scan. The assistant writes the review from that and the targets only and files it with
+`save_weekly_review`: a headline of one sentence, up to six lines on what changed and six on what
+to do next week, a line per target, plain text (lib/week-review.js). One review per week, the newest
+26 kept; "analyse it again" saves over the same week. Reading needs Workouts at "See", saving
+Workouts at "Change directly".
+
+## Planning today
+
+`get_training_context` is what "plan today's workout", "what's next?" or "make today lighter"
+needs, small enough to read every day (lib/training-context.js): today and what the week plan has
+for it, this week day by day with top sets and cardio, last week per muscle group, when each group
+was last trained and how rested it is (the recovery model of the Stats map), the targets and the
+body in a line each, the time budget (`minutes`, 120 when not given), and for each muscle group the
+exercises you actually do most, with their ids and how they went last time. The answer goes in the
+chat; nothing is saved unless you then ask for `start_session` or `log_sets`.
+
+The server also offers five prompts a client can show as buttons or slash commands: *Plan today's
+workout* (with optional minutes), *What's next?*, *Make today lighter*, *I am done with my workout*
+and *Weekly review*, each a short instruction naming the tools to call. A token is offered a prompt
+only when it may use its tools.
+
+## Estimates between scans
+
+A scan once or twice a week leaves days in between. `after_workout_sweep`, `get_goals` (beside a
+reading older than today) and the two contexts give an estimate for today, worked out each time
+from what the profile holds (lib/body-estimate.js): nothing is stored, nothing syncs, and nothing is
+ever written to the weight log, the scans, the measurements or any other number. It is always
+labelled an estimate, with a give-or-take, and the tools tell the assistant never to log it.
+
+It starts from the latest scan with weight and fat mass and adds three things. Training since: the
+energy a session burns above rest (2.5 MET for lifting time, cardio by its speed), half of it
+assumed eaten back and the rest off fat at 7700 kcal a kg, and 0.6 g of lean mass a working set, at
+most 60 g a week. Drift, for food mostly: what the profile's own scans changed beyond their training,
+per day, recent intervals counting most and the result pulled towards zero. And the latest weigh-in,
+which is a fact: the estimate's weight is moved to it, three quarters of the gap as fat. The
+give-or-take is how far this way of estimating would have missed the profile's past scans (or a
+starting guess until there are some), growing with the days since the scan. The next scan corrects
+everything. All the numbers it assumes are one list, `ESTIMATE_ASSUMPTIONS`.
+
+After `finish_session` the answer points at the sweep: read it once, save a refreshed weekly review,
+and tell the user in a few lines what today did.
 
 ## Body data
 
@@ -273,6 +362,11 @@ session (`pair.mjs`) still works and reads everything.
 
 The same tools at `https://<your host>/mcp`, for assistants that cannot start a local process, run
 as an optional container: [docs/MCP_REMOTE.md](../docs/MCP_REMOTE.md).
+
+"Today", the weekday, the week and a goal's days left are read on the server's own clock. Set `TZ`
+to your time zone (`TZ=Europe/Zurich` in `.env` for the container, or in the client's config for
+stdio) when the server runs elsewhere; without it the server's clock decides, which in the
+container is UTC.
 
 ## How it reuses the training logic
 
@@ -317,6 +411,12 @@ retries, a rejected token, dry runs, duplicates), and `log-workout.e2e.test.js` 
 a laptop and fails under `CI`). The workout it builds is tested in
 `frontend/src/lib/log-workout.test.js`.
 
+The targets, the weekly review and the planning context have `assistant-tools.test.js` (a stand-in
+api for the writes, a scoped token told what it may not change, the prompts listed per token) and a
+case in `live.e2e.test.js` against the real api; their rules are tested in
+`frontend/src/lib/body-goals.test.js`, `week-review.test.js`, `training-context.test.js` and
+`group-sets.test.js`, with the made-up lifter of `frontend/src/lib/fixtures/training-profile.js`.
+
 ## Roadmap
 
 - **Done (Phase 1):** read-only stdio, 8 tools, direct `./data` access.
@@ -329,7 +429,9 @@ a laptop and fails under `CI`). The workout it builds is tested in
   - **Done:** `log_workout`, on the paired-session token (`scripts/pair.mjs`).
   - **Done:** routines (`create_routine`, `update_routine`, `delete_routine`), body data
     (`log_body`), supersets and per-side sets, and the running workout (`log_sets`,
-    `start_session`, `finish_session`) through the watch mailbox.
+    `start_session`, `finish_session`, `undo_last_set`, `swap_exercise`) through the watch mailbox.
+  - **Done:** body targets (`set_goal`, `clear_goal`), the weekly review (`save_weekly_review`) and
+    the planning context (`get_training_context`), with four prompts.
   - Next: `override_day`, log corrections.
 - **Phase 3:** Streamable HTTP transport, opt-in 4th container in `docker-compose.yml`. Same
   tool implementations, second transport — the MCP SDK supports both behind one tool registration.

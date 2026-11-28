@@ -32,7 +32,7 @@ import {
 import { createDeviceLink, findDeviceLink, burnDeviceLink, dropDeviceLinks, recoveryLinkOf, RECOVERY_TTL_MS } from './device-link.js';
 import {
   createWatchCode, takeWatchCode, dropWatchCodes, createWatchLink, findWatchLink, touchWatchLink, listWatchLinks,
-  dropWatchLinks, boxOf, putSnapshot, pushEvents, queuedEvents, ackEvents, ASSISTANT_EVENT_TYPES
+  dropWatchLinks, boxOf, putSnapshot, pushEvents, queuedEvents, ackEvents, assistantTypesFor
 } from './watch-relay.js';
 import { startAdminSocket } from './admin-socket.js';
 import { createMediaStore, mediaLimits, mediaConfig, MediaError, HASH_RE } from './media.js';
@@ -3151,7 +3151,8 @@ const routes = {
       const wait = TOKEN_LIVE.take(t.row.id);
       if (wait) return tooMany(res, wait);
       const box = readBox(t.user.id);
-      const accepted = pushEvents(box, body.events, Date.now(), ASSISTANT_EVENT_TYPES);
+      // An undo or a swap only for an app that says it applies them (its snapshot's `assist`).
+      const accepted = pushEvents(box, body.events, Date.now(), assistantTypesFor(box));
       if (accepted.length) writeBox(t.user.id, box);
       // The activity log hears of a session started or finished, not of every set.
       const marks = body.events.filter(e => e && (e.type === 'start' || e.type === 'finish') && accepted.includes(e.id)).map(e => e.type);

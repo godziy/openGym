@@ -30,7 +30,8 @@ import { EXIDX, isCardio } from '../../frontend/src/lib/exercises.js'
 import { exConverted, exUnitOf } from '../../frontend/src/lib/ex-unit.js'
 import { fromSpeed, speedUnitOf, KMH_PER_MPH } from '../../frontend/src/lib/speed.js'
 import { clampIncline, inclineFits } from '../../frontend/src/lib/incline.js'
-import { EFFORT } from '../../frontend/src/lib/history.js'
+import { EFFORT, lastEntryFor } from '../../frontend/src/lib/history.js'
+import { isWarmupRow } from '../../frontend/src/lib/workout-model.js'
 
 const LIVE = '/api/token/live'
 const LB_TO_KG = 0.45359237
@@ -52,6 +53,8 @@ const round1 = n => Math.round(n * 10) / 10
 const rowOf = s => ({
   done: s?.done === true, warmup: s?.warmup === true,
   w: num(s?.w), r: num(s?.r), sec: num(s?.sec), min: num(s?.m) ?? num(s?.min),
+  // When it was ticked (ASSIST_VERSION 2 says `tickAt` where its numbers changed since), for "the last set".
+  ...(num(s?.tickAt) ?? num(s?.at) ? { tick: num(s?.tickAt) ?? num(s?.at) } : {}),
   ...(typeof s?.sid === 'string' && SID_RE.test(s.sid) ? { sid: s.sid } : {}),
   ...(s?.sides ? { sides: { L: { done: s.sides.L?.done === true, w: num(s.sides.L?.w), r: num(s.sides.L?.r) }, R: { done: s.sides.R?.done === true, w: num(s.sides.R?.w), r: num(s.sides.R?.r) } } } : {}),
 })
@@ -60,6 +63,10 @@ const entryOf = e => ({
   perSide: e.perSide === true, group: e.group ? String(e.group) : null, unit: e.unit === 'kg' || e.unit === 'lb' ? e.unit : null,
   sets: (Array.isArray(e.sets) ? e.sets : []).map(rowOf),
 })
+// A row with anything done: the whole set, or one side of a per-side one.
+const anyDone = r => !!(r?.done || r?.sides?.L?.done || r?.sides?.R?.done)
+// The open work rows, the ones a swap moves (lib/coach-adapt.js openWorkIdx).
+const openWork = e => e.sets.filter(r => !r.warmup && !anyDone(r)).length
 const readySession = r => (r && Array.isArray(r.routineIds) ? { routineIds: r.routineIds.map(String), name: String(r.name || ''), entries: (r.entries || []).map(entryOf) } : null)
 
 /**
@@ -76,8 +83,10 @@ export function projectSession(snap, pending = []) {
     ready: { today: readySession(snap?.ready?.today), others: (Array.isArray(snap?.ready?.others) ? snap.ready.others : []).map(readySession).filter(Boolean) },
     active: A ? { id: A.id ? String(A.id) : null, name: String(A.name || ''), start: num(A.start), entries: A.entries.map(entryOf), starting: false } : null,
   }
+  let order = 0
   for (const ev of Array.isArray(pending) ? pending : []) {
     if (!ev || typeof ev !== 'object') continue
+    order++
     const S = out.active
     const ours = S && (!ev.wid || ev.wid === S.id)
     if (ev.type === 'start') {
@@ -98,6 +107,9 @@ export function projectSession(snap, pending = []) {
       if (!e) { e = { id, name: null, mode: num(ev.min) != null ? 'cardio' : num(ev.sec) != null ? 'time' : 'reps', perSide: false, group: null, unit: null, sets: [], fresh: true }; S.entries.push(e) }
       while (e.sets.length <= ev.setIdx) e.sets.push({ done: false, warmup: false, w: null, r: null, sec: null, min: null })
       const row = e.sets[ev.setIdx]
+      // Ticked after anything in the snapshot, and after what waits before it.
+      row.pend = order
+      if (num(ev.at)) row.tick = num(ev.at)
       const side = ev.side === 'L' || ev.side === 'R' ? ev.side : null
       if (side && (row.sides || ev.perSide === true)) {
         row.sides = row.sides || { L: { done: false, w: null, r: null }, R: { done: false, w: null, r: null } }
@@ -108,9 +120,60 @@ export function projectSession(snap, pending = []) {
         row.done = true
         for (const k of ['w', 'r', 'sec', 'min']) if (num(ev[k]) != null) row[k] = num(ev[k])
       }
+    } else if (ev.type === 'undo' && ours && Number.isInteger(ev.setIdx)) {
+      // Un-ticked as the app un-ticks it: the row stays, open, with its numbers.
+      const row = rowNamed(S, ev)
+      if (row) { row.done = false; if (row.sides) { row.sides.L.done = false; row.sides.R.done = false } }
+    } else if (ev.type === 'swap' && ours && ev.exId != null && typeof ev.to === 'string') {
+      // As lib/coach-adapt.js swaps: in place when nothing of it is done (its superset kept), else
+      // its done rows stay and the new exercise goes in after it (after its superset), on its own.
+      // The new exercise's rows are the app's to build: until it has, how many, and nothing more.
+      const id = String(ev.exId)
+      const same = S.entries.map((e, k) => (e.id === id ? k : -1)).filter(k => k >= 0)
+      const k = S.entries[ev.entryIdx]?.id === id ? ev.entryIdx : same.length === 1 ? same[0] : -1
+      const e = S.entries[k]
+      if (!e || !openWork(e) || S.entries.some(x => x.id === ev.to)) continue
+      const fresh = { id: ev.to, name: null, mode: e.mode, perSide: e.perSide, group: null, unit: null, sets: Array.from({ length: openWork(e) }, () => ({ done: false, warmup: false, w: null, r: null, sec: null, min: null })), swapping: true }
+      if (!e.sets.some(anyDone)) { S.entries[k] = { ...fresh, group: e.group }; continue }
+      e.sets = e.sets.filter(anyDone)
+      let at = k + 1
+      if (e.group) while (S.entries[at] && S.entries[at].group === e.group) at++
+      S.entries.splice(at, 0, fresh)
     }
   }
   return out
+}
+
+// The row an event names in the projected session: by its id, else by its exercise and place.
+function rowNamed(S, ev) {
+  if (typeof ev.sid === 'string' && SID_RE.test(ev.sid)) {
+    for (const e of S.entries) for (const r of e.sets) if (r.sid === ev.sid) return r
+    return null
+  }
+  const id = String(ev.exId)
+  const e = S.entries[ev.entryIdx]?.id === id ? S.entries[ev.entryIdx] : S.entries.find(x => x.id === id)
+  return e?.sets[ev.setIdx] || null
+}
+
+/**
+ * The set done last in the projected session (of exercise `exId` when given): what waits in the
+ * mailbox is newer than anything in the snapshot, then by the tick's time, then the later row.
+ * → { entry, entryIdx, setIdx, row } | null
+ */
+export function lastDone(session, exId = null) {
+  let best = null
+  const newer = (a, b) => { for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return a[k] > b[k]; return false }
+  ;(session?.entries || []).forEach((entry, entryIdx) => {
+    if (exId != null && entry.id !== exId) return
+    entry.sets.forEach((row, setIdx) => {
+      if (!anyDone(row)) return
+      const key = [row.pend || 0, row.tick || 0, entryIdx, setIdx]
+      if (!best || newer(key, best.key)) best = { entry, entryIdx, setIdx, row, key }
+    })
+  })
+  if (!best) return null
+  const { key: _key, ...hit } = best
+  return hit
 }
 
 /* ---------- which exercise is meant ---------- */
@@ -198,6 +261,8 @@ export function planSets(S, session, exercises, { unit, speedUnit, assist = 0, a
     // The entry of that exercise with something still open, else its last one, else a new one at the end.
     const same = session.entries.map((e, k) => [e, k]).filter(([e]) => e.id === hit.id)
     let [entry, entryIdx] = same.find(([e]) => e.sets.some(r => !r.done)) || same[same.length - 1] || [null, session.entries.length]
+    // Swapped in and not in the app yet: its rows (warm-ups, weights) are the app's to build.
+    if (entry?.swapping) { problems.push({ field: here + '.exercise', exercise: ex?.exercise ?? null, problem: `${hit.name} was just swapped into the workout and the app has not taken the swap yet, so its rows are not known here: log its sets once the app shows it (get_current_session)` }); return }
     const added = !entry
     if (!entry) { entry = { id: hit.id, name: hit.name, mode: cardio ? 'cardio' : 'reps', perSide: false, group: null, unit: null, sets: [], fresh: true }; session.entries.push(entry) }
     // A weight goes to the app in the exercise's own unit when it has one (#657), else the profile's.
@@ -358,8 +423,8 @@ async function readLive(cfg, opts) {
   }
 }
 const NOT_CONNECTED = 'openGym has not reported in to this server since this assistant was connected. Ask the user to open the openGym app (signed in to their server, with Watch on under Settings → Modules) once; it then shows up here within a few seconds. Nothing was logged.'
-const whenShown = (live, applied) => applied
-  ? 'It is in the running workout in the app now.'
+const whenShown = (live, applied, now = 'It is in the running workout in the app now.') => applied
+  ? now
   : live.listening
     ? 'The app is open and takes it within a few seconds.'
     : 'It waits for the app: it appears the moment openGym is in front on the phone (a phone puts an app in the background to sleep), in the order it was said.'
@@ -605,8 +670,182 @@ export const finishSession = {
     return {
       finished: true, workout: p.active.name, sets_done: done, in_app: shown,
       when: shown ? 'It is saved: the app shows its summary, and it is in the history (list_workouts) once the app has synced, usually within half a minute.' : 'The app finishes and saves it the moment it is in front on the phone.',
+      next: 'Call after_workout_sweep once, save a refreshed weekly review from it with save_weekly_review, and tell the user in a few lines what today did.',
     }
   },
 }
 
-export const LIVE_TOOLS = [getCurrentSession, logSets, startSession, finishSession]
+/* ---------- undo and swap (ASSIST_VERSION 2 in the app) ---------- */
+
+const OLD_APP = what => `This version of the openGym app cannot ${what} from here: the user needs to update openGym on the phone (or do it in the app themselves). Nothing was sent.`
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+// A row's numbers as words, in the unit the app shows the exercise in.
+// `open`: the sides of a row still to do, not the ones done.
+function rowWords(row, entry, unit, open = false) {
+  const load = w => (w > 0 ? ` at ${w} ${unit}` : '')
+  if (row.sides) return ['L', 'R'].filter(k => open || row.sides[k].done).map(k => `${k === 'L' ? 'left' : 'right'} ${plural(row.sides[k].r ?? 0, 'rep', 'reps')}${load(row.sides[k].w)}`).join(', ')
+  if (entry.mode === 'cardio') return row.min != null ? `${row.min} min` : 'cardio'
+  if (row.sec != null && row.r == null) return `${row.sec} s${load(row.w)}`
+  return `${row.r != null ? plural(row.r, 'rep', 'reps') : 'no reps'}${load(row.w)}`
+}
+function rowFields(row, entry, unit, open = false) {
+  if (row.sides) return Object.fromEntries(['L', 'R'].filter(k => open || row.sides[k].done).map(k => [k === 'L' ? 'left' : 'right', { reps: row.sides[k].r, weight: row.sides[k].w }]))
+  if (entry.mode === 'cardio') return row.min != null ? { minutes: row.min } : {}
+  return { ...(row.sec != null && row.r == null ? { seconds: row.sec } : { reps: row.r }), weight: row.w, unit }
+}
+const nameIn = (S, e) => e.name || EXIDX[e.id]?.n || (S.customEx || []).find(c => c?.id === e.id)?.n || e.id
+
+export const undoLastSet = {
+  name: 'undo_last_set',
+  description: [
+    'Un-tick the set done most recently in the workout running in the openGym app ("undo that", "scratch the last set"), or the last one of `exercise`.',
+    'As un-ticking it in the app does, the row stays in the workout, open, with its weight and reps: the next set logged of that exercise goes into it.',
+    'Safe to repeat: the same call again within half a minute un-ticks nothing more. To un-tick the set before it as well, call again with allow_repeat: true.',
+  ].join(' '),
+  schema: {
+    exercise: z.string().min(1).max(120).optional().describe('Only the last set of this exercise (a name as the user said it, or an id from get_current_session). Omit for the last set of the whole workout.'),
+    allow_repeat: z.boolean().optional().describe('Un-tick another set although the very same call was made seconds ago (it is taken for a retry otherwise).'),
+  },
+  handler: async (params, { env = process.env, fetchImpl, waitMs = liveWait(env), sleep = pause } = {}) => {
+    const cfg = liveConfig(env)
+    const opts = fetchImpl ? { fetchImpl } : {}
+    const live = await readLive(cfg, opts)
+    if (!live.snap) return { undone: false, connected: false, message: NOT_CONNECTED.replace('Nothing was logged.', 'Nothing was undone.') }
+    const p = projectSession(live.snap, live.pending)
+    if (!p.active) return { undone: false, message: 'No workout is running in the app, so there is no set to undo. Nothing was sent.' }
+    if (p.assist < 2) return { undone: false, update_app: true, message: OLD_APP('undo a set') }
+    const S = getState() || { unit: live.snap.unit, customEx: [] }
+    let exId = null
+    if (params.exercise != null) {
+      const hit = withCustomsIndexed(S, () => resolveLive(S, p.active, params.exercise))
+      if (hit.problem) return { undone: false, problem: hit.problem, ...(hit.candidates ? { candidates: hit.candidates } : {}), next: 'Ask the user which one, then call again with its id. Nothing was undone.' }
+      if (!hit.inSession) return { undone: false, message: `${hit.name} is not in the running workout, so there is no set of it to undo. Nothing was sent.` }
+      exId = hit.id
+    }
+    // Before looking for the last set: with the first undo laid over the session, the set before
+    // it would look like the last one.
+    const at = Date.now()
+    const what = hashOf(['undo', p.active.id, exId])
+    if (!params.allow_repeat && retryOf(what, [...live.pending.map(e => e?.id), ...p.acked], at)) {
+      return { undone: false, duplicate: true, message: 'The same undo was sent a few seconds ago (it is applied, or on its way): nothing more was un-ticked. If the user wants the set before it un-ticked too, call again with allow_repeat: true.' }
+    }
+    const last = lastDone(p.active, exId)
+    if (!last) return { undone: false, message: `No set${exId ? ' of ' + nameIn(S, p.active.entries.find(e => e.id === exId)) : ''} is done yet in the running workout, so there is nothing to undo. Nothing was sent.` }
+    const { entry, entryIdx, setIdx, row } = last
+    const ev = { id: eventIds(what, at, 1)[0], type: 'undo', wid: p.active.id, exId: entry.id, entryIdx, setIdx, ...(row.sid ? { sid: row.sid } : {}), at }
+    await post(cfg, opts, [ev])
+    const name = nameIn(S, entry)
+    console.error(`[opengym-mcp] undo_last_set queued for workout ${p.active.id}`)
+    const shown = await applied(cfg, opts, [ev.id], live, { waitMs, sleep })
+    const unit = entry.unit || p.unit
+    const words = rowWords(row, entry, unit)
+    const label = `${row.warmup ? 'Warm-up set' : 'Set'} ${setIdx + 1} of ${name}`
+    return {
+      undone: true, workout: p.active.name,
+      exercise: { id: entry.id, name }, set: setIdx + 1, ...(row.warmup ? { warmup: true } : {}),
+      was: rowFields(row, entry, unit),
+      message: `${label} (${words}) is un-ticked.`,
+      left_on_screen: `${label} stays in the workout as an open set, its numbers kept (${words}), which is what un-ticking it in the app does to a planned set and to one added beyond the plan alike. The next ${name} set logged goes into it. Left open, it is saved as not done when the workout is finished; to take the row out, swipe it left in the app. A rest timer running for it is not stopped.`,
+      ...(row.pend ? { note: 'That set had not reached the app yet: the app ticks it and then un-ticks it, in the order they were said.' } : {}),
+      in_app: shown, when: whenShown(live, shown, 'It is un-ticked in the app now.'),
+    }
+  },
+}
+
+// The top work weight of the last session of exercise `id` in the profile's history, in its unit; null for none.
+function lastWeight(S, id) {
+  let e = null
+  try { e = Array.isArray(S?.workouts) ? lastEntryFor(S, id) : null } catch { e = null }
+  const ws = (e?.sets || []).filter(s => s?.done && !isWarmupRow(s)).map(s => num(s.w)).filter(w => w > 0)
+  return ws.length ? Math.max(...ws) : null
+}
+
+export const swapExercise = {
+  name: 'swap_exercise',
+  description: [
+    'Swap an exercise of the workout running in the openGym app for another one from the library ("swap bench for dumbbell press", "the rack is taken, do leg press instead"), the way the app\'s Coach swaps one.',
+    'Sets already done stay with the old exercise: they are history. Its open sets move to the new one, as many as were left, with the plan\'s reps, at the weight the user last used on the new exercise (none when they never did it).',
+    'Not started yet, the new exercise takes its place (in its superset, if it was in one); under way, it goes in right after it (after its superset), on its own.',
+    'An exercise in the session wins over the library for `from`; for either name that matches several, nothing is swapped and the candidates come back: ask, then call again with the id.',
+  ].join(' '),
+  schema: {
+    from: z.string().min(1).max(120).describe('The exercise in the running workout to swap out: a name as the user said it, or an id from get_current_session.'),
+    to: z.string().min(1).max(120).describe('The library exercise to do instead: a name, or an id from search_exercises.'),
+  },
+  handler: async (params, { env = process.env, fetchImpl, waitMs = liveWait(env), sleep = pause } = {}) => {
+    const cfg = liveConfig(env)
+    const opts = fetchImpl ? { fetchImpl } : {}
+    const live = await readLive(cfg, opts)
+    if (!live.snap) return { swapped: false, connected: false, message: NOT_CONNECTED.replace('Nothing was logged.', 'Nothing was swapped.') }
+    const p = projectSession(live.snap, live.pending)
+    if (!p.active) return { swapped: false, message: 'No workout is running in the app, so there is nothing to swap. Nothing was sent.' }
+    if (p.assist < 2) return { swapped: false, update_app: true, message: OLD_APP('swap an exercise') }
+    // Before anything else: with the first swap laid over the session, the second would find
+    // `from` gone or `to` there already, and say so instead.
+    const at = Date.now()
+    const what = hashOf(['swap', p.active.id, nameKey(params.from), nameKey(params.to)])
+    if (retryOf(what, [...live.pending.map(e => e?.id), ...p.acked], at)) {
+      return { swapped: false, duplicate: true, message: 'That swap was sent a few seconds ago (it is applied, or on its way): nothing more was changed.' }
+    }
+    const S = getState() || { unit: live.snap.unit, customEx: [] }
+    const A = p.active
+    const inSession = () => A.entries.map(e => nameIn(S, e))
+    const from = withCustomsIndexed(S, () => resolveLive(S, A, params.from))
+    if (from.problem) return { swapped: false, field: 'from', problem: from.problem, ...(from.candidates ? { candidates: from.candidates } : {}), next: 'Ask the user which one, then call again with its id. Nothing was swapped.' }
+    if (!from.inSession) return { swapped: false, field: 'from', message: `${from.name} is not in the running workout, so it cannot be swapped out. Nothing was sent.`, in_session: inSession() }
+    // `to` from the library, as log_workout resolves it; a name the library cannot settle that is
+    // in the session ("curls") is the exercise already there.
+    const to = withCustomsIndexed(S, () => resolveExercise(S, params.to))
+    const here = to.problem ? withCustomsIndexed(S, () => resolveLive(S, A, params.to)) : null
+    if (here?.inSession) return { swapped: false, field: 'to', message: `${here.name} is in the running workout already. Nothing was sent: log its sets with log_sets, or name another exercise.`, in_session: inSession() }
+    if (to.problem) return { swapped: false, field: 'to', problem: to.problem, ...(to.candidates ? { candidates: to.candidates } : {}), next: 'Ask the user which one (search_exercises helps), then call again with its id. Nothing was swapped.' }
+    if (to.id === from.id) return { swapped: false, field: 'to', message: `${from.name} is the exercise being swapped out: name another one. Nothing was sent.` }
+    if (!EXIDX[to.id]) return { swapped: false, field: 'to', message: `${to.name} is one of the user's own exercises: a swap from here goes to a library exercise only. The user can swap to it in the app (the exercise's menu, Swap exercise). Nothing was sent.` }
+    if (A.entries.some(e => e.id === to.id)) return { swapped: false, field: 'to', message: `${to.name} is in the running workout already. Nothing was sent: log its sets with log_sets, or name another exercise.`, in_session: inSession() }
+    // The occurrence with sets still to do (an exercise can be in a workout twice).
+    const same = A.entries.map((e, k) => [e, k]).filter(([e]) => e.id === from.id)
+    const [entry, entryIdx] = same.find(([e]) => openWork(e) > 0) || same[0]
+    const open = openWork(entry)
+    if (!open) return { swapped: false, message: `Every set of ${from.name} is done (or only warm-ups are left), so there is nothing to move. Nothing was sent: to do ${to.name} now, log it with log_sets (it is added to the workout).` }
+    const toCardio = isCardio(to.id)
+    if ((entry.mode === 'cardio') !== toCardio) return { swapped: false, message: `${from.name} is ${entry.mode === 'cardio' ? 'cardio' : 'a lift'} and ${to.name} is ${toCardio ? 'cardio' : 'a lift'}: its sets do not carry over. Nothing was sent: log ${to.name} with log_sets instead (it is added to the workout).` }
+    const ev = { id: eventIds(what, at, 1)[0], type: 'swap', wid: A.id, exId: entry.id, entryIdx, to: to.id, at }
+    await post(cfg, opts, [ev])
+    console.error(`[opengym-mcp] swap_exercise queued for workout ${A.id}`)
+    const shown = await applied(cfg, opts, [ev.id], live, { waitMs, sleep })
+    const kept = entry.sets.filter(anyDone).length
+    const grouped = !!entry.group
+    const where = kept
+      ? `${from.name} keeps its ${plural(kept, 'done set', 'done sets')}, and ${to.name} goes in right after it${grouped ? ', after its superset, on its own' : ''} with the ${plural(open, 'open set', 'open sets')}.`
+      : `${to.name} takes the place of ${from.name}${grouped ? ', in its superset' : ''}, with its ${plural(open, 'open set', 'open sets')}.`
+    // What the app built, once it has; else what it builds from.
+    let rows = null, built = null
+    if (shown) {
+      try {
+        const now = await readLive(cfg, opts)
+        const e = projectSession(now.snap, now.pending).active?.entries.find(x => x.id === to.id && !x.swapping)
+        const work = e ? e.sets.filter(r => !r.warmup && !anyDone(r)) : []
+        if (work.length) {
+          rows = work.map(r => rowFields(r, e, e.unit || p.unit, true))
+          built = `In the app its open sets are: ${work.map(r => rowWords(r, e, e.unit || p.unit, true)).join('; ')}.`
+        }
+      } catch { rows = null }
+    }
+    const lw = lastWeight(S, to.id)
+    const unit = S.unit === 'lb' ? 'lb' : 'kg'
+    const load = rows ? built
+      : lw != null ? `Its sets start from the weight the user last used on it, ${lw} ${unit}.`
+        : `The user has not logged ${to.name} before, so its sets have no weight yet: give it with the first set.`
+    return {
+      swapped: true, workout: A.name,
+      from: { id: from.id, name: from.name, ...(String(params.from).trim() !== from.name ? { you_said: params.from } : {}), done_sets_kept: kept },
+      to: { id: to.id, name: to.name, ...(String(params.to).trim() !== to.name ? { you_said: params.to } : {}), sets_moved: open, ...(rows ? { open_sets: rows } : lw != null ? { last_weight: lw, unit } : { last_weight: null }) },
+      placed: kept ? 'after' : 'in_place',
+      ...(grouped ? { superset: kept ? 'left' : 'kept' } : {}),
+      message: [where, load].filter(Boolean).join(' '),
+      in_app: shown, when: whenShown(live, shown, 'It is swapped in the app now.'),
+    }
+  },
+}
+
+export const LIVE_TOOLS = [getCurrentSession, logSets, startSession, finishSession, undoLastSet, swapExercise]

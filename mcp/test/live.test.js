@@ -5,7 +5,7 @@
 // and frontend/src/lib/watch-sync.assistant.test.js.
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import http from 'node:http'
-import { projectSession, resolveLive, planSets, getCurrentSession, logSets, startSession, finishSession } from '../src/live.js'
+import { projectSession, resolveLive, planSets, lastDone, getCurrentSession, logSets, startSession, finishSession, undoLastSet, swapExercise } from '../src/live.js'
 import { _seedStateForTests } from '../src/state.js'
 import { toolAllowed } from '../src/server.js'
 
@@ -233,8 +233,8 @@ function mailbox({ snap = SNAP(), page = 'open', token = TOKEN } = {}) {
     const view = () => ({ json: s.json, at: now - 5000, pending: s.pending, polled, now })
     if (req.method === 'GET') {
       s.gets++
-      // The page picks up what waits between two looks of ours.
-      if (s.takes && s.gets > 1) s.pending = []
+      // The page picks up what waits between two looks of ours (and sends its snapshot after).
+      if (s.takes && s.gets > 1) { s.pending = []; if (s.after) s.json = JSON.stringify(s.after) }
       return send(200, view())
     }
     let raw = ''
@@ -399,13 +399,183 @@ describe('start_session and finish_session', () => {
     await logSets.handler({ exercises: [{ exercise: 'curls', sets: [{ reps: 12 }] }] }, { env: api.env, ...fast })
     const r = await finishSession.handler({ confirm: true }, { env: api.env, ...fast })
     expect(r).toMatchObject({ finished: true, workout: 'Push', sets_done: 1 })
+    // and what comes next: the sweep, the review, a few lines to the user
+    expect(r.next).toMatch(/^Call after_workout_sweep once, save a refreshed weekly review/)
     expect(sent()[1]).toMatchObject({ type: 'finish', wid: 'w-1' })
     expect((await finishSession.handler({ confirm: true }, { env: api.env, ...fast })).finished).toBe(false)
   })
 })
 
+/* ---------- undo and swap ---------- */
+
+const V2 = (over = {}) => SNAP({ assist: 2, ...over })
+const done = (w, r, at, over = {}) => row(w, r, { done: true, at, ...over })
+
+describe('the last set done, and an undo or a swap that waits', () => {
+  test('what waits is newer than the snapshot; in the snapshot, the latest tick; ties to the later row', () => {
+    const snap = V2()
+    snap.active.entries[0].sets[1] = done(30, 8, 3000, { sid: 's1' })
+    // ticked first, its numbers edited later: `tickAt` is the tick
+    snap.active.entries[1].sets[0] = done(12, 12, 9000, { tickAt: 2000 })
+    let A = active(snap)
+    expect(lastDone(A)).toMatchObject({ entryIdx: 0, setIdx: 1 })
+    expect(lastDone(A, '0294')).toMatchObject({ entryIdx: 1, setIdx: 0 })
+    expect(lastDone(A, '0336')).toBe(null)
+    // a set that waits, with an older clock than the phone's, is still the last one
+    A = projectSession(snap, [{ id: 'p', type: 'setDone', wid: 'w-1', exId: '0294', entryIdx: 1, setIdx: 1, w: 12, r: 10, at: 1 }]).active
+    expect(lastDone(A)).toMatchObject({ entryIdx: 1, setIdx: 1 })
+    // a side done counts; no tick at all is oldest
+    const sides = V2()
+    sides.active.entries[2].sets[0].sides.L.done = true
+    expect(lastDone(active(sides))).toMatchObject({ entryIdx: 2, setIdx: 0 })
+    expect(lastDone(active(V2()))).toBe(null)
+  })
+  test('an undo that waits leaves the row open with its numbers; by its id, or by its place', () => {
+    const snap = V2()
+    snap.active.entries[0].sets[1] = done(30, 8, 3000, { sid: 's1' })
+    snap.active.entries[1].sets[0] = done(12, 12, 2000)
+    const p = projectSession(snap, [
+      { id: 'u1', type: 'undo', wid: 'w-1', exId: '0289', entryIdx: 0, setIdx: 1, sid: 's1' },
+      { id: 'u2', type: 'undo', wid: 'w-1', exId: '0294', entryIdx: 1, setIdx: 0 },
+      { id: 'u3', type: 'undo', wid: 'another', exId: '0294', entryIdx: 1, setIdx: 0 },
+    ])
+    expect(p.active.entries[0].sets[1]).toMatchObject({ done: false, w: 30, r: 8 })
+    expect(p.active.entries[1].sets[0]).toMatchObject({ done: false, w: 12, r: 12 })
+    expect(lastDone(p.active)).toBe(null)
+    // and the next set goes into the row it left open
+    expect(planSets(S0(), p.active, [{ exercise: 'bench press', sets: [{ reps: 8 }] }], { assist: 2, at: 1 }).events[0]).toMatchObject({ setIdx: 1, sid: 's1' })
+  })
+  test('a swap that waits: in place when nothing of it is done, else after it and its superset, on its own', () => {
+    const fresh = projectSession(V2(), [{ id: 's', type: 'swap', wid: 'w-1', exId: '0294', entryIdx: 1, to: '0241' }]).active
+    expect(fresh.entries.map(e => e.id)).toEqual(['0289', '0241', '0336'])
+    expect(fresh.entries[1]).toMatchObject({ swapping: true })
+    expect(fresh.entries[1].sets).toHaveLength(1)
+    const snap = V2()
+    snap.active.entries[0].sets[1] = done(30, 8, 3000)
+    snap.active.entries[0].group = 'g'; snap.active.entries[1].group = 'g'
+    const under = projectSession(snap, [{ id: 's', type: 'swap', wid: 'w-1', exId: '0289', entryIdx: 0, to: '0025' }]).active
+    expect(under.entries.map(e => [e.id, e.group])).toEqual([['0289', 'g'], ['0294', 'g'], ['0025', null], ['0336', null]])
+    expect(under.entries[0].sets.map(r => r.done)).toEqual([true])
+    // the open warm-up does not count: one work set was left
+    expect(under.entries[2].sets).toHaveLength(1)
+    // logging into it before the app has built it is a question, not a guess
+    expect(planSets(S0(), under, [{ exercise: '0025', sets: [{ reps: 8 }] }], { assist: 2 }).problems[0].problem).toMatch(/swapped into the workout/)
+  })
+})
+
+describe('undo_last_set', () => {
+  test('the last set un-ticked: named, what stays on screen said, once', async () => {
+    const snap = V2()
+    snap.active.entries[0].sets[1] = done(30, 8, 3000, { sid: 's1' })
+    snap.active.entries[1].sets[0] = done(12, 12, 2000)
+    api = await mailbox({ snap })
+    const r = await undoLastSet.handler({}, { env: api.env, ...fast })
+    expect(r).toMatchObject({ undone: true, workout: 'Push', exercise: { id: '0289', name: 'Dumbbell Bench Press' }, set: 2, was: { reps: 8, weight: 30, unit: 'kg' }, in_app: false })
+    expect(r.message).toBe('Set 2 of Dumbbell Bench Press (8 reps at 30 kg) is un-ticked.')
+    expect(r.left_on_screen).toMatch(/stays in the workout as an open set/)
+    expect(sent()).toEqual([expect.objectContaining({ type: 'undo', wid: 'w-1', exId: '0289', entryIdx: 0, setIdx: 1, sid: 's1' })])
+    expect(sent()[0].id).toMatch(/^as-[0-9a-f]{12}-[0-9a-z]+-0$/)
+    // the same call again: a retry, nothing more un-ticked
+    expect(await undoLastSet.handler({}, { env: api.env, ...fast })).toMatchObject({ undone: false, duplicate: true })
+    expect(api.posts).toHaveLength(1)
+    // asked for: the one before it
+    const more = await undoLastSet.handler({ allow_repeat: true }, { env: api.env, ...fast })
+    expect(more).toMatchObject({ undone: true, exercise: { id: '0294' }, set: 1 })
+  })
+  test('of one exercise; a per-side set, both its sides; a set that had not reached the app', async () => {
+    const snap = V2()
+    snap.active.entries[0].sets[1] = done(30, 8, 9000)
+    snap.active.entries[2].sets[0] = { w: 20, r: 18, done: true, at: 1000, sides: { L: { w: 20, r: 10, done: true }, R: { w: 17.5, r: 8, done: true } } }
+    api = await mailbox({ snap })
+    const lunge = await undoLastSet.handler({ exercise: 'lunges' }, { env: api.env, ...fast })
+    expect(lunge).toMatchObject({ undone: true, exercise: { id: '0336' }, set: 1, was: { left: { reps: 10, weight: 20 }, right: { reps: 8, weight: 17.5 } } })
+    expect(lunge.message).toMatch(/left 10 reps at 20 kg, right 8 reps at 17.5 kg/)
+    expect(sent()[0]).toMatchObject({ exId: '0336', entryIdx: 2, setIdx: 0 })
+    expect(sent()[0].side).toBeUndefined()
+    api.server.close()
+    api = await mailbox({ snap: V2() })
+    await logSets.handler({ exercises: [{ exercise: 'curls', sets: [{ reps: 12, weight: 12 }] }] }, { env: api.env, ...fast })
+    const r = await undoLastSet.handler({}, { env: api.env, ...fast })
+    expect(r).toMatchObject({ undone: true, exercise: { id: '0294' }, set: 1 })
+    expect(r.note).toMatch(/had not reached the app/)
+    expect(sent().map(e => e.type)).toEqual(['setDone', 'undo'])
+  })
+  test('nothing done, nothing running, an exercise not in it, an older app: said in words, nothing sent', async () => {
+    api = await mailbox({ snap: V2() })
+    expect((await undoLastSet.handler({}, { env: api.env, ...fast })).message).toMatch(/No set is done yet/)
+    expect((await undoLastSet.handler({ exercise: 'curls' }, { env: api.env, ...fast })).message).toMatch(/No set of Dumbbell Biceps Curl is done yet/)
+    expect((await undoLastSet.handler({ exercise: 'squat' }, { env: api.env, ...fast })).message).toMatch(/not in the running workout/)
+    expect((await undoLastSet.handler({ exercise: 'flurble press' }, { env: api.env, ...fast })).problem).toBeTruthy()
+    api.server.close()
+    api = await mailbox({ snap: V2({ active: null }) })
+    expect((await undoLastSet.handler({}, { env: api.env, ...fast })).message).toMatch(/No workout is running/)
+    api.server.close()
+    const old = SNAP()
+    old.active.entries[0].sets[1] = done(30, 8, 3000)
+    api = await mailbox({ snap: old })
+    const r = await undoLastSet.handler({}, { env: api.env, ...fast })
+    expect(r).toMatchObject({ undone: false, update_app: true })
+    expect(r.message).toMatch(/needs to update openGym/)
+    api.server.close()
+    api = await mailbox({ snap: null, page: 'never' })
+    expect(await undoLastSet.handler({}, { env: api.env, ...fast })).toMatchObject({ undone: false, connected: false })
+    expect(api.posts).toHaveLength(0)
+  })
+})
+
+describe('swap_exercise', () => {
+  test('not started: the new one in its place, at the weight last used on it; once', async () => {
+    _seedStateForTests({ ...S0(), workouts: [{ id: 'o', d: '2026-10-01', entries: [{ id: '0241', sets: [{ w: 25, r: 12, done: true }, { w: 27.5, r: 10, done: true }] }] }] })
+    api = await mailbox({ snap: V2() })
+    const r = await swapExercise.handler({ from: 'curls', to: 'cable triceps pushdown' }, { env: api.env, ...fast })
+    expect(r).toMatchObject({ swapped: true, workout: 'Push', placed: 'in_place', from: { id: '0294', done_sets_kept: 0, you_said: 'curls' }, to: { id: '0241', sets_moved: 1, last_weight: 27.5, unit: 'kg' }, in_app: false })
+    expect(r.message).toBe('cable triceps pushdown (v-bar) takes the place of Dumbbell Biceps Curl, with its 1 open set. Its sets start from the weight the user last used on it, 27.5 kg.')
+    expect(sent()).toEqual([expect.objectContaining({ type: 'swap', wid: 'w-1', exId: '0294', entryIdx: 1, to: '0241' })])
+    expect(await swapExercise.handler({ from: 'curls', to: 'cable triceps pushdown' }, { env: api.env, ...fast })).toMatchObject({ swapped: false, duplicate: true })
+    expect(api.posts).toHaveLength(1)
+  })
+  test('under way, in a superset: its done sets stay, the open ones go after it; what the app built is read back', async () => {
+    const snap = V2()
+    snap.active.entries[0].sets[1] = done(30, 8, 3000)
+    snap.active.entries[0].group = 'g'; snap.active.entries[1].group = 'g'
+    const after = V2()
+    after.active.entries = [
+      { ...snap.active.entries[0], sets: [snap.active.entries[0].sets[1]] }, snap.active.entries[1],
+      { id: '0025', name: 'Barbell Bench Press', mode: 'reps', sets: [row(40, 5, { warmup: true }), row(60, 8)] }, snap.active.entries[2],
+    ]
+    api = await mailbox({ snap })
+    api.takes = true; api.after = after
+    const r = await swapExercise.handler({ from: 'dumbbell bench', to: 'barbell bench press' }, { env: api.env, waitMs: 3000, sleep: async () => {} })
+    expect(r).toMatchObject({ swapped: true, placed: 'after', superset: 'left', from: { id: '0289', done_sets_kept: 1 }, to: { id: '0025', sets_moved: 1, open_sets: [{ reps: 8, weight: 60, unit: 'kg' }] }, in_app: true })
+    expect(r.message).toBe('Dumbbell Bench Press keeps its 1 done set, and barbell bench press goes in right after it, after its superset, on its own with the 1 open set. In the app its open sets are: 8 reps at 60 kg.')
+    expect(r.when).toBe('It is swapped in the app now.')
+  })
+  test('what cannot be swapped is said, with nothing sent', async () => {
+    _seedStateForTests({ ...S0(), customEx: [{ id: 'c-fly', n: 'Garage Fly', bp: 'chest' }] })
+    const snap = V2()
+    snap.active.entries[1].sets[0] = done(12, 12, 2000)
+    api = await mailbox({ snap })
+    const say = async (from, to) => swapExercise.handler({ from, to }, { env: api.env, ...fast })
+    expect((await say('squat', 'leg press')).message).toMatch(/not in the running workout/)
+    expect((await say('bench', 'curls')).message).toMatch(/in the running workout already/)
+    expect((await say('bench', 'Garage Fly')).message).toMatch(/one of the user's own exercises/)
+    expect((await say('curls', 'pushdown')).message).toMatch(/Every set of Dumbbell Biceps Curl is done/)
+    expect((await say('bench', 'treadmill')).message).toMatch(/its sets do not carry over/)
+    expect((await say('bench', 'flurble press')).field).toBe('to')
+    expect((await say('bench', 'dumbbell bench press')).message).toMatch(/being swapped out/)
+    expect(api.posts).toHaveLength(0)
+    api.server.close()
+    api = await mailbox({ snap: SNAP() })
+    expect(await say('curls', 'pushdown')).toMatchObject({ swapped: false, update_app: true })
+    api.server.close()
+    api = await mailbox({ snap: V2({ active: null }) })
+    expect((await say('curls', 'pushdown')).message).toMatch(/No workout is running/)
+    expect(api.posts).toHaveLength(0)
+  })
+})
+
 test('the live tools are for a token that may change workouts, the body tools for one that may change the body', () => {
-  for (const name of ['get_current_session', 'log_sets', 'start_session', 'finish_session']) {
+  for (const name of ['get_current_session', 'log_sets', 'start_session', 'finish_session', 'undo_last_set', 'swap_exercise']) {
     expect(toolAllowed(name, { workouts: 'apply' })).toBe(true)
     expect(toolAllowed(name, { workouts: 'view', plans: 'apply', bodyweight: 'apply' })).toBe(false)
   }

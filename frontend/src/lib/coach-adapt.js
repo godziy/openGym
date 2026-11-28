@@ -82,7 +82,13 @@ const HANDLERS = {
   swap(s, entry, c) {
     const idx = s.active.entries.indexOf(entry)
     const open = openWorkIdx(entry).length
-    const cfg = { ...plannedConfigOf(entry), id: c.to, sets: Math.max(1, open), ...(c.reps ? { reps: c.reps } : {}), ...(c.weight > 0 ? { weight: c.weight } : {}) }
+    // `ownLoad` (an assistant's swap, lib/watch-sync.js swapWatchExercise): the old exercise's
+    // planned weight is not carried over, so the replacement opens at its own last weight, or at
+    // none when it has no history. A Coach's change never has the flag (validateAdapt copies
+    // only the fields it knows).
+    const planned = plannedConfigOf(entry)
+    if (c.ownLoad === true) delete planned.weight
+    const cfg = { ...planned, id: c.to, sets: Math.max(1, open), ...(c.reps ? { reps: c.reps } : {}), ...(c.weight > 0 ? { weight: c.weight } : {}) }
     // A slot swapped means the sets you wanted to do of one exercise go to another; the routine
     // slot it stands in for stays the same (swapActiveExercise keeps `rid` and the superset).
     const replacement = newEntry(s, c.to, cfg, entry)

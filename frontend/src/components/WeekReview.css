@@ -1,0 +1,48 @@
+/* The weekly review on Home and in its sheet (components/WeekReview.jsx). The card carries `.bs`
+   (components/BodyScan.css) for the curves, the better / worse colours and the reduced-motion
+   switch. Motion: once, when the card is first on screen (`.in`), the lines rise 6px and fade
+   in, one after another (the delays are inline); transform and opacity only. */
+.wr-by{display:flex;align-items:center;gap:8px;font-size:var(--fs-footnote);color:var(--label-2);min-height:28px}
+.wr-mark{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;flex:none;color:var(--orange);font-size:13px;
+  background:var(--surface-2);background:color-mix(in srgb,var(--orange) 22%,var(--surface-2))}
+.wr .wr-h{font-size:var(--fs-title3);font-weight:600;letter-spacing:-.02em;line-height:1.25;margin:10px 0 2px;color:var(--label);text-transform:none;overflow-wrap:anywhere}
+
+.wr-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:14px 0 4px;border-block:var(--hair) solid var(--sep)}
+.wr-kpis>div{padding:10px;border-inline-start:var(--hair) solid var(--sep);min-width:0}
+.wr-kpis>div:first-child{border-inline-start:0;padding-inline-start:0}
+.wr-kl{font-size:var(--fs-caption);color:var(--label-2)}
+.wr-kv{font-size:var(--fs-callout);font-weight:600;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wr-kd{font-size:var(--fs-caption)}
+
+.wr-sec{font-size:var(--fs-footnote);color:var(--label-2);margin:14px 0 6px}
+.wr-list{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+.wr-list li{display:grid;grid-template-columns:16px minmax(0,1fr);gap:8px;font-size:var(--fs-subhead);line-height:1.4;overflow-wrap:anywhere;
+  opacity:0;transform:translateY(6px);transition:opacity 420ms var(--bs-out),transform 420ms var(--bs-out)}
+.wr.in .wr-list li{opacity:1;transform:none}
+.wr-list li i{width:6px;height:6px;border-radius:50%;background:var(--label-3);margin-block-start:8px;margin-inline-start:4px}
+.wr-list.next li i{background:var(--acc)}
+.wr-goals{margin-top:14px}
+.wr-goal{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:36px;text-align:start;background:none;border:0;border-top:var(--hair) solid var(--sep);
+  font:inherit;font-size:var(--fs-footnote);color:var(--label-2);padding:8px 0;overflow-wrap:anywhere;transition:opacity var(--fast) var(--ease)}
+.wr-goal:active{opacity:.6}
+.wr-goal span{min-width:0}
+.wr-goal svg{flex:none;color:var(--label-3)}
+
+.wr-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:12px;border-top:var(--hair) solid var(--sep);font-size:var(--fs-caption);color:var(--label-2)}
+.wr-toggle{flex:none;min-height:32px;background:none;border:0;padding:0;font:inherit;color:var(--acc-ink);font-size:var(--fs-subhead);font-weight:500;transition:opacity var(--fast) var(--ease)}
+.wr-toggle:active{opacity:.6}
+
+/* Earlier reviews: a grouped list, each opening its sheet */
+.wr-cap{font-size:var(--fs-footnote);font-weight:400;color:var(--label-2);margin:18px 4px 8px;text-transform:none;letter-spacing:normal}
+.wr-prevs{background:var(--surface);border-radius:var(--r-card);overflow:hidden;margin-bottom:12px}
+.wr-prev{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:12px var(--pad);min-height:52px;text-align:start;
+  background:none;border:0;border-bottom:var(--hair) solid var(--sep);color:inherit;font:inherit;transition:transform var(--fast) var(--ease)}
+.wr-prev:last-child{border-bottom:0}
+.wr-prev:active{transform:scale(var(--press-scale-card))}
+.wr-prev-t{display:flex;flex-direction:column;min-width:0}
+.wr-prev-d{font-size:var(--fs-footnote);color:var(--label-2)}
+.wr-prev-h{font-size:var(--fs-subhead);margin-top:1px;overflow-wrap:anywhere}
+.wr-prev svg{flex:none;color:var(--label-3)}
+
+.wr-sheet h3{margin-bottom:2px}
+.wr-sheet .wr-foot{margin-bottom:4px}

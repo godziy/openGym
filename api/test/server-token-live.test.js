@@ -112,6 +112,39 @@ test('what an assistant may send: a start, a set, a superset, a finish; never a 
   assert.equal((await h.call('POST', '/api/token/live', { headers: bearer(tok), body: { events: [] } })).status, 400);
 });
 
+test('an undo and a swap: only for an app whose snapshot says it applies them, and only well formed', async t => {
+  const h = await startServer(t);
+  const tok = await h.token('u_l_1', { workouts: 'apply' });
+  await h.call('GET', '/api/watch/events', { headers: page('u_l_1') });
+  const undo = (id, over = {}) => ({ id, type: 'undo', wid: 'w-live', exId: '0025', entryIdx: 0, setIdx: 0, at: Date.now(), ...over });
+  const swap = (id, over = {}) => ({ id, type: 'swap', wid: 'w-live', exId: '0025', entryIdx: 0, to: '0289', at: Date.now(), ...over });
+  const push = async events => (await h.call('POST', '/api/token/live', { headers: bearer(tok), body: { events } })).body;
+
+  // No snapshot yet, then one from an app before ASSIST_VERSION 2: refused for good (taken, never queued).
+  let r = await push([undo('u0'), swap('s0')]);
+  assert.deepEqual(r.accepted, ['u0', 's0']);
+  assert.deepEqual(r.pending, []);
+  const old = JSON.stringify({ ...JSON.parse(SNAP), assist: 1 });
+  await h.call('PUT', '/api/watch/snapshot', { headers: page('u_l_1'), body: { json: old } });
+  r = await push([undo('u1'), swap('s1'), tick('t1')]);
+  assert.deepEqual(r.pending.map(e => e.id), ['t1']);
+
+  // An app that applies them: queued, in order, beside the other types.
+  const now = JSON.stringify({ ...JSON.parse(SNAP), assist: 2 });
+  await h.call('PUT', '/api/watch/snapshot', { headers: page('u_l_1'), body: { json: now } });
+  r = await push([undo('u2'), swap('s2'), { id: 'd2', type: 'discard', wid: 'w-live' }]);
+  assert.deepEqual(r.pending.map(e => [e.id, e.type]), [['t1', 'setDone'], ['u2', 'undo'], ['s2', 'swap']]);
+
+  // Malformed: no row, a row out of range, no exercise to swap to, the same one, no workout.
+  r = await push([undo('m1', { setIdx: undefined }), undo('m2', { setIdx: 100 }), undo('m3', { wid: undefined }), swap('m4', { to: undefined }), swap('m5', { to: '0025' }), swap('m6', { exId: { x: 1 } })]);
+  assert.deepEqual(r.accepted, ['m1', 'm2', 'm3', 'm4', 'm5', 'm6']);
+  assert.deepEqual(r.pending.map(e => e.id), ['t1', 'u2', 's2']);
+  // What the page drains is what was queued.
+  const ev = await h.call('GET', '/api/watch/events', { headers: page('u_l_1') });
+  assert.deepEqual(ev.body.events.map(e => e.type), ['setDone', 'undo', 'swap']);
+  assert.equal(ev.body.events[2].to, '0289');
+});
+
 test('only a token that may change workouts, only its own profile, and only as a token', async t => {
   const h = await startServer(t);
   const reader = await h.token('u_l_1', { workouts: 'view', plans: 'apply', bodyweight: 'apply' });

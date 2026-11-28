@@ -25,7 +25,9 @@ const MODULES = [
   'history.js', 'muscles.js', 'onerm.js', 'progression.js', 'queue.js',
   'import-csv.js', 'log-workout.js', 'finish-workout.js', 'dumbbells.js', 'backfill.js', 'workout-date.js', 'sync-merge.js',
   'routine-write.js', 'routines.js',
-  'log-body.js', 'inbody.js', 'measurements.js', 'weigh-ins.js', 'ex-unit.js', 'speed.js', 'incline.js'
+  'log-body.js', 'inbody.js', 'measurements.js', 'weigh-ins.js', 'ex-unit.js', 'speed.js', 'incline.js',
+  'body-goals.js', 'week-review.js', 'training-context.js', 'group-sets.js', 'muscle-filter.js', 'bodyweight.js',
+  'activities.js', 'recovery.js', 'recovery-view.js', 'body-estimate.js'
 ]
 
 let failed = 0
@@ -41,7 +43,7 @@ for (const m of MODULES) {
 
 // The real assertion: the server's own entry points, which pull the whole graph transitively.
 // A module added to the graph later is covered by this even if the list above never learns it.
-for (const entry of ['../src/state.js', '../src/tools.js', '../src/write-tools.js', '../src/routine-tools.js', '../src/live.js', '../src/body-tools.js', '../src/inbody-tools.js', '../src/server.js', '../src/remote.js', '../src/http.js']) {
+for (const entry of ['../src/state.js', '../src/tools.js', '../src/write-tools.js', '../src/routine-tools.js', '../src/live.js', '../src/body-tools.js', '../src/inbody-tools.js', '../src/profile-write.js', '../src/goal-tools.js', '../src/review-tools.js', '../src/plan-tools.js', '../src/sweep-tools.js', '../src/prompts.js', '../src/server.js', '../src/remote.js', '../src/http.js']) {
   try {
     await import(new URL(entry, import.meta.url))
     console.log(`  ok    mcp/${entry.replace('../', '')}`)

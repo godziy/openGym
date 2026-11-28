@@ -119,6 +119,7 @@ import { offlineBuild } from '../lib/build-caps.js'
 import NetworkLogPage, { NetworkLogRow } from './NetworkLog.jsx'
 import ReminderSounds from '../components/ReminderSounds.jsx'
 import DisplayRows from '../components/DisplayRows.jsx'
+import { reviewsOf } from '../lib/week-review.js'
 
 /* Settings (v1.3.11). The root is one screen: an account card, a row per page under four headings
    (/settings/<page>), and a search over every row. Rare things live one level further down
@@ -1161,6 +1162,12 @@ export default function Settings({ page = null, find = null, via = null, entryKe
         {on('health') && <Row icon="figureStrength" iconTint="var(--green)" title={t('Recovery tips')}
           subtitle={t('A small hint on Home about what has rested and what is still recovering.')}>
           <Switch aria-label={t('Recovery tips')} checked={S.recoveryHint !== false} onChange={v => update(s => { setRecoveryHint(s, v) })} />
+        </Row>}
+        {/* The weekly review an assistant writes (components/WeekReview.jsx): offered once there is
+            one, or while it is switched off, so the switch can always be found again. */}
+        {(S.homeWeekReview === false || reviewsOf(S).length > 0) && <Row icon="sparkles" iconTint="var(--orange)" title={t('Weekly review')}
+          subtitle={t('The review your assistant writes of each week, near the top of Home.')}>
+          <Switch aria-label={t('Weekly review')} checked={S.homeWeekReview !== false} onChange={v => update(s => { s.homeWeekReview = v })} />
         </Row>}
         {/* Three goals a month on Home, sized to how you train (lib/challenges.js). Off: no card,
             no Stats progress; badges already earned stay on the shelf. */}

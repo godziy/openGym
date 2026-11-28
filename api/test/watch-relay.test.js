@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createWatchCode, takeWatchCode, dropWatchCodes, createWatchLink, findWatchLink, touchWatchLink, listWatchLinks,
-  dropWatchLinks, boxOf, putSnapshot, pushEvents, queuedEvents, ackEvents,
+  dropWatchLinks, boxOf, putSnapshot, pushEvents, queuedEvents, ackEvents, assistantTypesFor, ASSISTANT_EVENT_TYPES, EVENT_TYPES,
   WATCH_CODE_TTL_MS, WATCH_IDLE_MS, WATCH_LINKS_MAX, SNAPSHOT_MAX_BYTES, QUEUE_MAX, EVENT_MAX_AGE_MS
 } from '../watch-relay.js';
 
@@ -106,6 +106,29 @@ test('events queue in order, once each; the page acknowledges them out', () => {
   assert.deepEqual(queuedEvents(box, 300).map(e => e.id), ['b']);
   // too old to matter
   assert.deepEqual(queuedEvents(box, 100 + EVENT_MAX_AGE_MS), []);
+});
+
+test('an assistant\'s undo and swap: only once the page\'s snapshot says it applies them, and only well formed', () => {
+  const box = boxOf(null);
+  const v1 = assistantTypesFor(box);
+  assert.equal(v1.has('undo') || v1.has('swap'), false, 'no snapshot: an app of unknown age');
+  assert.equal(v1.has('setDone') && v1.has('superset'), true);
+  putSnapshot(box, JSON.stringify({ v: 1, assist: 1 }));
+  assert.equal(assistantTypesFor(box).has('undo'), false);
+  putSnapshot(box, JSON.stringify({ v: 1, assist: 2 }));
+  assert.equal(assistantTypesFor(box), ASSISTANT_EVENT_TYPES);
+  // a watch never sends them
+  assert.equal(EVENT_TYPES.has('undo') || EVENT_TYPES.has('swap'), false);
+  const undo = { id: 'u', type: 'undo', wid: 'w-1', exId: '0025', entryIdx: 0, setIdx: 2, sid: 's2' };
+  const swap = { id: 's', type: 'swap', wid: 'w-1', exId: '0025', entryIdx: 0, to: '0289' };
+  const bad = [
+    { ...undo, id: 'b1', setIdx: -1 }, { ...undo, id: 'b2', setIdx: 1.5 }, { ...undo, id: 'b3', exId: null }, { ...undo, id: 'b4', wid: '' },
+    { ...swap, id: 'b5', to: 25 }, { ...swap, id: 'b6', to: '0025' }, { ...swap, id: 'b7', to: 'x'.repeat(81) }, { ...swap, id: 'b8', wid: 7 },
+  ];
+  assert.deepEqual(pushEvents(box, [undo, swap, ...bad], 1, ASSISTANT_EVENT_TYPES), ['u', 's', ...bad.map(e => e.id)]);
+  assert.deepEqual(queuedEvents(box, 1).map(e => e.id), ['u', 's']);
+  // a watch's link cannot queue them at all
+  assert.deepEqual(pushEvents(boxOf(null), [{ ...undo, id: 'w' }], 1), ['w']);
 });
 
 test('a full queue takes no more, and says which it did not take', () => {

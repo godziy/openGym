@@ -14,11 +14,15 @@ Each category is **Off**, **See** or **Change directly**:
 
 | Category | Covers in your profile | Most it can get |
 |---|---|---|
-| Workouts | the workout history, confirmed weights, your own exercises | Change directly |
+| Workouts | the workout history, confirmed weights, your own exercises, an assistant's weekly reviews | Change directly |
 | Plans & routines | routines, the weekly plan, the floating week (`queue`), rotations, programmes, date targets, your own exercises | Change directly |
-| Body weight | weigh-ins, goal weight, weekly rate | Change directly |
-| Body measurements | check-ins and your own fields | Change directly |
+| Body weight | weigh-ins, goal weight, weekly rate, body targets | Change directly |
+| Body measurements | check-ins and your own fields, body targets | Change directly |
 | Notes | day notes, standing exercise notes | See |
+
+Body targets (`bodyGoals`: a weight, body fat, muscle or fat mass to reach) are in both body
+categories, like height and birth year: either one at See reads them, either at Change directly sets
+them. The weight goal's number is the goal weight (`targetW`), which only Body weight changes.
 
 Settings such as units, the week start and progression defaults ride along with any token that
 sees anything (they are needed to read the rest the way the app does) and are never writable.
@@ -57,15 +61,17 @@ does, through the profile's mailbox on the server (api/watch-relay.js):
 | Route | What it does |
 |---|---|
 | `GET /api/token/live` | the app's last snapshot of the running workout (`json`, a JSON text, null before the app sent one), the events it has not applied yet (`pending`), when it last looked (`polled`) and the server's clock (`now`) |
-| `POST /api/token/live` | `{ events }`: `start` (a session), `setDone` (a set into the running session), `superset` (exercises paired) and `finish` (finish and save), each with a unique `id` |
+| `POST /api/token/live` | `{ events }`: `start` (a session), `setDone` (a set into the running session), `superset` (exercises paired), `undo` (one row un-ticked), `swap` (an exercise swapped for a library one) and `finish` (finish and save), each with a unique `id` |
 
 The app applies the events through its own actions, as it applies a watch's
 (frontend/src/lib/watch-sync.js), once each, when it is open and signed in. While such a token
 exists the app counts it as a paired watch: it keeps its snapshot on the server and looks for
 events every few seconds while it is in front. A token cannot discard a workout, and it never sees
-the snapshot of another profile. `TOKEN_LIVE_PER_HOUR` (300) posts an hour per token; a session
+the snapshot of another profile. `undo` and `swap` are queued only while the app's snapshot says
+`assist` 2 or more (an app that applies them); for an older app they are refused, so it never gets
+a type it does not know. `TOKEN_LIVE_PER_HOUR` (300) posts an hour per token; a session
 started or finished is in the admin activity log, single sets are not. The MCP server's `log_sets`
-is the client of these two routes (mcp/src/live.js).
+(and its companions) is the client of these two routes (mcp/src/live.js).
 
 ## Limits and logs
 

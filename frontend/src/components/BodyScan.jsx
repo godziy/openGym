@@ -92,7 +92,7 @@ export function ScoreRing({ score, delta, first }) {
 
 // A translated sentence with its {n} places filled by elements, so a figure inside it can be
 // coloured without cutting the sentence into words a translator cannot reorder.
-function fill(template, parts) {
+export function fill(template, parts) {
   return String(template).split(/(\{\d\})/).map((bit, i) => {
     const m = /^\{(\d)\}$/.exec(bit)
     return m ? <span key={i}>{parts[+m[1]]}</span> : bit

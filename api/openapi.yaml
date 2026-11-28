@@ -1258,6 +1258,69 @@ paths:
                   rev: { type: integer }
                   wid: { type: string }
         '401': { $ref: '#/components/responses/TokenRefused' }
+  /api/token/live:
+    get:
+      tags: [tokens]
+      operationId: tokenLive
+      summary: The workout running in the app, as the app last said it
+      description: |
+        The live workout is never in the document: it stays on the device that runs it. A token
+        that holds Workouts at Change directly reads it the way a watch does, as the snapshot the
+        app leaves on the server (watch-sync.js buildSnapshot, a JSON text), with the events the
+        app has not applied yet.
+      security: [{ tokenAuth: [] }]
+      responses:
+        '200':
+          description: The snapshot, what waits, and when the app last looked.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  json: { type: string, nullable: true, description: The snapshot as JSON text; null before the app sent one. }
+                  at: { type: integer, description: When the snapshot was sent (ms). }
+                  pending: { type: array, items: { type: object }, description: Events queued and not applied yet. }
+                  polled: { type: integer, description: When the app last looked for events (ms); 0 when not since the server started. }
+                  now: { type: integer, description: The server's clock (ms). }
+        '401': { $ref: '#/components/responses/TokenRefused' }
+        '403': { description: The token may not change workouts (`scope`). }
+    post:
+      tags: [tokens]
+      operationId: tokenLivePush
+      summary: Log into the running workout
+      description: |
+        Events the app applies through its own actions, as it applies a watch's (watch-sync.js
+        applyEvents): `start` (a session), `setDone` (a set, into the running session), `superset`
+        (exercises of the running session paired) and `finish` (finish and save). They wait here
+        until the app, open and signed in, picks them up. Never a discard.
+      security: [{ tokenAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                events: { type: array, items: { type: object }, description: 'Each with a unique `id` (at most 80 characters) and a `type`.' }
+      responses:
+        '200':
+          description: The ids taken (queued now or before, or refused for good), and the mailbox as `GET` gives it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accepted: { type: array, items: { type: string } }
+                  json: { type: string, nullable: true }
+                  at: { type: integer }
+                  pending: { type: array, items: { type: object } }
+                  polled: { type: integer }
+                  now: { type: integer }
+        '400': { description: No events. }
+        '401': { $ref: '#/components/responses/TokenRefused' }
+        '403': { description: The token may not change workouts (`scope`). }
+        '429': { description: Too many sets with this token this hour. }
   /api/watch/links:
     get:
       tags: [watch]
@@ -1331,7 +1394,8 @@ paths:
       description: |
         The events exactly as a watch sent them (watch-sync.js applyEvents), until acknowledged
         (`POST /api/watch/ack`), for two weeks at most. `paired` counts the watches, `seen` is
-        when one last checked in.
+        when one last checked in. A scoped token that may change workouts counts as a watch
+        (`/api/token/live`); `assistant` says how many there are.
       responses:
         '200':
           description: The queue.
@@ -1343,6 +1407,7 @@ paths:
                   events: { type: array, items: { type: object } }
                   paired: { type: integer }
                   seen: { type: integer }
+                  assistant: { type: integer }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /api/watch/ack:
     post:

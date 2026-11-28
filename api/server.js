@@ -32,7 +32,7 @@ import {
 import { createDeviceLink, findDeviceLink, burnDeviceLink, dropDeviceLinks, recoveryLinkOf, RECOVERY_TTL_MS } from './device-link.js';
 import {
   createWatchCode, takeWatchCode, dropWatchCodes, createWatchLink, findWatchLink, touchWatchLink, listWatchLinks,
-  dropWatchLinks, boxOf, putSnapshot, pushEvents, queuedEvents, ackEvents
+  dropWatchLinks, boxOf, putSnapshot, pushEvents, queuedEvents, ackEvents, ASSISTANT_EVENT_TYPES
 } from './watch-relay.js';
 import { startAdminSocket } from './admin-socket.js';
 import { createMediaStore, mediaLimits, mediaConfig, MediaError, HASH_RE } from './media.js';
@@ -54,7 +54,7 @@ import { OrgError } from './trainers/org-store.js';
 import { nutritionSourceFrom } from './sources/nutrition.js';
 import { createPermissions } from './permissions.js';
 import { createShareLog } from './share-log.js';
-import { createToken, findToken, touchToken, listTokens, revokeTokens, scopedState, mergeScoped, readCategories, ScopeError, TOKEN_CATEGORIES, TOKEN_DAYS, DEFAULT_DAYS, TOKEN_PREFIX } from './tokens.js';
+import { createToken, findToken, touchToken, listTokens, revokeTokens, scopedState, mergeScoped, readCategories, allows, ScopeError, TOKEN_CATEGORIES, TOKEN_DAYS, DEFAULT_DAYS, TOKEN_PREFIX } from './tokens.js';
 import * as oauth from './oauth.js';
 import { createBudgets, createCodeGuard } from './budgets.js';
 import { libraryConfig, publicLibraryConfig } from './library/config.js';
@@ -854,7 +854,7 @@ const clearCookie = COOKIE === LEGACY_COOKIE
 // Authorization header is the only credential the route reads, and no browser attaches one.
 // The connector's OAuth registration and token exchange (oauth.js) are called by the assistant's
 // own server: the code and verifier in the body are the credential, and no cookie is read.
-const CSRF_EXEMPT = new Set(['POST /api/oauth/register', 'POST /api/oauth/token', 'POST /api/oauth/revoke', 'POST /api/pair/redeem', 'POST /api/watch/redeem', 'POST /api/watch/box', 'POST /api/oidc/app/redeem', 'PUT /api/token/data']);
+const CSRF_EXEMPT = new Set(['POST /api/oauth/register', 'POST /api/oauth/token', 'POST /api/oauth/revoke', 'POST /api/pair/redeem', 'POST /api/watch/redeem', 'POST /api/watch/box', 'POST /api/oidc/app/redeem', 'PUT /api/token/data', 'POST /api/token/live']);
 // The routes that answer to the credential in the body and never to a Bearer. No Bearer is the
 // credential that acts there, so none buys the shortcut below: any valid token would do, the
 // attacker's own included.
@@ -969,6 +969,13 @@ function watchLinkFor(req) {
   if (link && touchWatchLink(link)) saveDb();
   return link;
 }
+// An AI assistant with a scoped token that holds Workouts at "Change directly" uses the same
+// mailbox (the /api/token/live routes below): to the page it is one more watch, so the page leaves
+// its snapshot here and picks up what the assistant sent. A profile without such a token and
+// without a watch sends and asks nothing, as before.
+const liveTokens = user => (API_TOKENS && user ? listTokens(db, user) : []).filter(r => !r.kind && allows(r.scopes, 'workouts', 'apply'));
+// When each profile's page last looked into its mailbox (in memory: only "is the app open now").
+const pagePolled = new Map();
 
 /* ---------- helpers ---------- */
 function json(res, code, obj, extraHeaders) {
@@ -1292,7 +1299,10 @@ const MCP_ON = /^(1|true|yes|on)$/i.test(process.env.MCP || '');
 // from one address (only the audit of failures is throttled, auditFail).
 const TOKEN_READS = createWindow({ max: Math.max(1, +(process.env.TOKEN_READS_PER_MIN || 120) || 120), windowMs: 60000 });
 const TOKEN_WRITES = createWindow({ max: Math.max(1, +(process.env.TOKEN_WRITES_PER_HOUR || 60) || 60), windowMs: 3600000 });
-setInterval(() => { TOKEN_READS.sweep(); TOKEN_WRITES.sweep(); }, 60000).unref();
+// Sets logged into the running workout (POST /api/token/live): one per set in a long session with
+// drop sets and supersets is well past TOKEN_WRITES, and none of them writes the profile.
+const TOKEN_LIVE = createWindow({ max: Math.max(1, +(process.env.TOKEN_LIVE_PER_HOUR || 300) || 300), windowMs: 3600000 });
+setInterval(() => { TOKEN_READS.sweep(); TOKEN_WRITES.sweep(); TOKEN_LIVE.sweep(); }, 60000).unref();
 const tokenActor = row => ({ kind: 'token', id: row.id, name: row.name });
 function logToken(uid, ev, row) {
   try { shareLog.append(uid, { ev, actor: { kind: 'self', id: uid, name: '' }, peer: tokenActor(row), msg: Object.entries(row.scopes || {}).filter(([, v]) => v !== 'off').map(([k, v]) => k + ':' + v).join(' ') }); }
@@ -2920,7 +2930,7 @@ const routes = {
     const user = readSession(req);
     if (!user) return json(res, 401, { error: 'not signed in' });
     const body = await readBody(req);
-    if (!listWatchLinks(db, user.id).length) return json(res, 409, { error: 'no watch paired', code: 'no-watch' });
+    if (!listWatchLinks(db, user.id).length && !liveTokens(user).length) return json(res, 409, { error: 'no watch paired', code: 'no-watch' });
     const box = readBox(user.id);
     if (!putSnapshot(box, body.json)) return json(res, 400, { error: 'not a snapshot' });
     writeBox(user.id, box);
@@ -2930,8 +2940,14 @@ const routes = {
     const user = readSession(req);
     if (!user) return json(res, 401, { error: 'not signed in' });
     const links = listWatchLinks(db, user.id);
-    const seen = links.reduce((m, l) => Math.max(m, l.seen || 0), 0);
-    json(res, 200, { events: links.length ? queuedEvents(readBox(user.id)) : [], paired: links.length, seen });
+    // An assistant that may log into the running workout counts as a watch (liveTokens above);
+    // `assistant` says how many, for a page that looks more often while one is connected.
+    const live = liveTokens(user);
+    const paired = links.length + live.length;
+    const seen = Math.max(links.reduce((m, l) => Math.max(m, l.seen || 0), 0), live.reduce((m, r) => Math.max(m, r.used || 0), 0));
+    if (pagePolled.size > 5000 && !pagePolled.has(user.id)) pagePolled.clear();
+    pagePolled.set(user.id, Date.now());
+    json(res, 200, { events: paired ? queuedEvents(readBox(user.id)) : [], paired, seen, ...(live.length ? { assistant: live.length } : {}) });
   },
   'POST /api/watch/ack': async (req, res) => {
     const user = readSession(req);
@@ -3114,6 +3130,33 @@ const routes = {
         }
       }
       json(res, done.status, done.body);
+    },
+    // The live workout (docs/API_TOKENS.md). It is never in the document (`active` stays on the
+    // device that runs it), so a token reaches it the way a watch does: the page's last snapshot
+    // of it, and events the page applies through its own actions (watch-relay.js, the mailbox of
+    // the /api/watch/* routes). Only for a token that may change workouts.
+    'GET /api/token/live': async (req, res) => {
+      const t = tokenAuth(req, res); if (!t) return;
+      if (!allows(t.row.scopes, 'workouts', 'apply')) return json(res, 403, { error: 'this token may not change workouts', code: 'scope' });
+      const box = readBox(t.user.id);
+      // `pending`: what the page has not applied yet. `polled`: when the page last looked (0: not
+      // since this server started), `now` this server's clock to read both against.
+      json(res, 200, { json: box.snapshot, at: box.snapAt, pending: queuedEvents(box), polled: pagePolled.get(t.user.id) || 0, now: Date.now() });
+    },
+    'POST /api/token/live': async (req, res) => {
+      const t = tokenAuth(req, res); if (!t) return;
+      if (!allows(t.row.scopes, 'workouts', 'apply')) { auditFail(req, 'token.denied', { ok: false, user: t.user, msg: t.row.name }); return json(res, 403, { error: 'this token may not change workouts', code: 'scope' }); }
+      const body = await readBody(req);
+      if (!Array.isArray(body.events) || !body.events.length) return json(res, 400, { error: 'events required' });
+      const wait = TOKEN_LIVE.take(t.row.id);
+      if (wait) return tooMany(res, wait);
+      const box = readBox(t.user.id);
+      const accepted = pushEvents(box, body.events, Date.now(), ASSISTANT_EVENT_TYPES);
+      if (accepted.length) writeBox(t.user.id, box);
+      // The activity log hears of a session started or finished, not of every set.
+      const marks = body.events.filter(e => e && (e.type === 'start' || e.type === 'finish') && accepted.includes(e.id)).map(e => e.type);
+      if (marks.length) audit(req, 'token.write', { user: t.user, msg: `${t.row.name}: live workout ${marks.join(', ')}` });
+      json(res, 200, { accepted, json: box.snapshot, at: box.snapAt, pending: queuedEvents(box), polled: pagePolled.get(t.user.id) || 0, now: Date.now() });
     },
   } : {}),
 

@@ -421,3 +421,106 @@ describe('cardio (#942): minutes at a speed, as a cardio set finished on the pho
     expect(a).not.toBe(b)
   })
 })
+
+describe('supersets: exercises done in turns share one group, as the app saves them', () => {
+  const pair = (over = {}) => ({
+    date: TODAY,
+    exercises: [
+      { exercise: '0025', superset: 'A', sets: [{ reps: 8, weight: 60 }, { reps: 8, weight: 60 }] },
+      { exercise: '0294', superset: 'A', sets: [{ reps: 12, weight: 12 }, { reps: 12, weight: 12 }] },
+      { exercise: 'treadmill', sets: [{ minutes: 10 }] },
+    ],
+    ...over,
+  })
+  it('neighbours with one label get one sg; an exercise without a label stays alone', () => {
+    const r = build(profile(), pair())
+    expect(r.problems).toBeUndefined()
+    const [a, b, c] = r.workout.entries
+    expect(a.sg).toBe('sg-0-1')
+    expect(b.sg).toBe(a.sg)
+    expect(c.sg).toBeUndefined()
+    expect(r.resolved.map(x => x.superset)).toEqual(['A', 'A', undefined])
+  })
+  it('two supersets in one session are two groups', () => {
+    const input = pair()
+    input.exercises.push({ exercise: '0294', superset: 'B', sets: [{ reps: 6, weight: 10 }] }, { exercise: '0025', superset: 'B', sets: [{ reps: 15, weight: 40 }] })
+    const r = build(profile(), input)
+    expect(r.problems).toBeUndefined()
+    expect(r.workout.entries.map(e => e.sg)).toEqual(['sg-0-1', 'sg-0-1', undefined, 'sg-3-4', 'sg-3-4'])
+  })
+  it('a label on one exercise, or on two that do not follow each other, is a question', () => {
+    const alone = pair()
+    delete alone.exercises[1].superset
+    expect(build(profile(), alone).problems[0]).toMatchObject({ field: 'exercises[0].superset' })
+    const apart = pair()
+    delete apart.exercises[1].superset
+    apart.exercises[2].superset = 'A'
+    expect(build(profile(), apart).problems[0].problem).toMatch(/follow each other/)
+  })
+  it('the group survives the save, and a description without labels keeps its id', () => {
+    const S = profile()
+    const r = build(S, pair())
+    const out = appendLoggedWorkout(S, r, { now: NOW })
+    expect(out.added).toBe(true)
+    expect(S.workouts[0].entries[0].sg).toBe('sg-0-1')
+    const plain = pair()
+    plain.exercises.forEach(e => { delete e.superset })
+    expect(build(profile(), plain).workout.id).not.toBe(r.workout.id)
+    expect(build(profile(), curls()).workout.id).toBe(build(profile(), curls()).workout.id)
+  })
+})
+
+describe('per-side sets: each limb its own reps and load, as a unilateral exercise logs them', () => {
+  const lunges = sets => ({ date: TODAY, exercises: [{ exercise: '0025', sets }] })
+  it('"10 each side at 20": both sides done, the row their summary, the entry marked per side', () => {
+    const r = build(profile(), lunges([{ weight: 20, left: { reps: 10 }, right: { reps: 10 } }]))
+    expect(r.problems).toBeUndefined()
+    const e = r.workout.entries[0]
+    expect(e.target.side).toBe(true)
+    expect(e.sets[0]).toEqual({ sides: { L: { w: 20, r: 10, done: true }, R: { w: 20, r: 10, done: true } }, r: 20, w: 20, done: true })
+    expect(r.resolved[0].perSide).toBe(true)
+    // each side its own weight × reps
+    expect(r.workout.vol).toBe(400)
+  })
+  it('an uneven set keeps the difference: 14 × 10 left, 12.5 × 6 right', () => {
+    const r = build(profile(), lunges([{ left: { reps: 10, weight: 14 }, right: { reps: 6, weight: 12.5 } }]))
+    const row = r.workout.entries[0].sets[0]
+    expect(row.sides.L).toEqual({ w: 14, r: 10, done: true })
+    expect(row.sides.R).toEqual({ w: 12.5, r: 6, done: true })
+    expect(row.w).toBe(14)
+    expect(row.r).toBe(16)
+    expect(r.workout.vol).toBe(215)
+  })
+  it('one side only: the other is not done and counts for nothing', () => {
+    const r = build(profile(), lunges([{ left: { reps: 8, weight: 10 } }]))
+    const row = r.workout.entries[0].sets[0]
+    expect(row.sides.R).toEqual({ w: 10, r: 0, done: false })
+    expect(row.done).toBe(false)
+    expect(r.workout.vol).toBe(80)
+    expect(setsDone(r.workout)).toBe(1)
+  })
+  it('effort is each side\'s own, or the set\'s for both', () => {
+    const r = build(profile(), lunges([{ rir: 2, left: { reps: 8 }, right: { reps: 8, rir: 0 } }]))
+    const row = r.workout.entries[0].sets[0]
+    expect(row.sides.L.rir).toBe(2)
+    expect(row.sides.R.rir).toBe(0)
+    expect(row.rir).toBe(0)
+  })
+  it('refuses reps beside the sides, a side without reps, a per-side hold and sides on cardio', () => {
+    expect(build(profile(), lunges([{ reps: 10, left: { reps: 5 } }])).problems[0].problem).toMatch(/left and right reps/)
+    expect(build(profile(), lunges([{ left: { weight: 5 } }])).problems[0].problem).toMatch(/left\.reps/)
+    expect(build(profile(), lunges([{ seconds: 30, left: { reps: 5 } }])).problems[0].problem).toMatch(/hold/)
+    expect(build(profile(), { date: TODAY, exercises: [{ exercise: 'treadmill', sets: [{ minutes: 5, left: { reps: 1 } }] }] }).problems[0].problem).toMatch(/cardio/)
+  })
+  it('lb given to a kg profile is converted on each side', () => {
+    const r = build(profile(), { ...lunges([{ weight: 44, left: { reps: 5 }, right: { reps: 5 } }]), unit: 'lb' })
+    expect(r.workout.entries[0].sets[0].sides.L.w).toBe(20)
+  })
+  it('saved today, a per-side set moves the confirmed weight and the same call again is one workout', () => {
+    const S = profile()
+    const input = lunges([{ weight: 20, left: { reps: 10 }, right: { reps: 10 } }])
+    expect(appendLoggedWorkout(S, build(S, input), { now: NOW }).added).toBe(true)
+    expect(S.exWeights['0025'].w).toBe(20)
+    expect(appendLoggedWorkout(S, build(S, input), { now: NOW }).added).toBe(false)
+  })
+})

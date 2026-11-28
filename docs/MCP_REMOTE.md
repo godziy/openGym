@@ -111,7 +111,9 @@ traffic comes from `160.79.104.0/21` if you allowlist.
 ### Ask it
 
 "Make me three full-body routines with only bodyweight and a pull-up bar", "how did my bench go this
-month", "log today: squats 3x5 at 100 kg". Routines it makes appear in openGym at once and sync to
+month", "log today: squats 3x5 at 100 kg", and in the gym "did 8 at 60 on bench" or "10 each side on
+lunges", which land in the workout running in the app. A photo of a body-composition report goes in
+with "log this". Routines it makes appear in openGym at once and sync to
 your phone; its writes need a token (or a sign-in) with Change directly for that category.
 
 ## What it serves
@@ -128,7 +130,15 @@ preview writes with `dry_run`, save after the user agrees.
 | search_exercises | Workouts or Plans: See (the library, not your data) |
 | get_bodyweight | Body weight: See |
 | log_workout | Workouts: Change directly |
+| get_current_session, log_sets, start_session, finish_session | Workouts: Change directly |
 | create_routine, update_routine, delete_routine | Plans: Change directly |
+| get_body_measurements | Body measurements: See |
+| log_body | Body weight or Body measurements: Change directly (each half needs its own) |
+
+`log_sets` and its three companions reach the workout running in the app, which is never in the
+profile's document: the app leaves a snapshot of it on the server and picks up the sets, as it does
+for a watch ([mcp/README.md](../mcp/README.md#the-running-workout)). Open the app once after
+connecting; a set then shows up as soon as the app is in front.
 
 `update_routine` with `expected_revision` and `delete_routine` (which needs it, and
 `confirm: true`) write over exactly the revision the user saw, or not at all: a profile that moved

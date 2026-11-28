@@ -40,8 +40,8 @@ import { packId, packDrawingId, BUILTIN_PX } from './anim-quality.js'
 import { getState as animPacks } from './anim-packs.js'
 import { getLang, baseLang, onLangChange, t } from './i18n.js'
 import { loadOf, MUSCLES, MUSCLE_NAME } from './muscles.js'
-import { modeOf, setLabel, lastEntryFor, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
-import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
+import { modeOf, setLabel, lastEntryFor, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf, pairAdjacent } from './history.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet } from './workout-model.js'
 import { bestSetFor } from './exercise-history.js'
 import { weightIncrement } from './progression.js'
 import { sessionHistory } from './backfill.js'
@@ -257,6 +257,11 @@ export function rowBySid (w, sid) {
 }
 
 export const SNAPSHOT_VERSION = 1
+// What this app applies of an AI assistant's events beyond a watch's (api/watch-relay.js
+// ASSISTANT_EVENT_TYPES, mcp/src/live.js), said in the snapshot (`assist`) so the assistant sends
+// only what will be understood: 1 = `superset`, a `perSide` tick that makes a plain row a
+// per-side one, and a cardio tick (`min`, `speed`, `km`, `incline`).
+export const ASSIST_VERSION = 1
 const APPLIED_KEY = 'gym_watch_applied'
 const APPLIED_MAX = 1000
 // The workouts started on the watch that this phone has met (started, run or ended): a late copy
@@ -600,10 +605,61 @@ export function inWatchOrder (events) {
 // A tick as the fields of a set, for a set that is written directly (a saved workout's, or a row
 // the running workout had to be given): what the workout screen's own tick would have put there.
 function tickFields (ev) {
-  const fields = { done: true, ...(num(ev.w) != null ? { w: num(ev.w) } : {}), ...(num(ev.r) != null ? { r: num(ev.r) } : {}), ...(num(ev.sec) != null ? { sec: num(ev.sec) } : {}), ...(num(ev.at) ? { at: num(ev.at) } : {}), ...effortFrom(ev) }
+  const fields = { done: true, ...(num(ev.w) != null ? { w: num(ev.w) } : {}), ...(num(ev.r) != null ? { r: num(ev.r) } : {}), ...(num(ev.sec) != null ? { sec: num(ev.sec) } : {}), ...(num(ev.at) ? { at: num(ev.at) } : {}), ...effortFrom(ev), ...cardioFrom(ev) }
   const hr = sanitizeHr(ev.hr)
   if (hr) fields.hr = hr
   return fields
+}
+// A cardio set an assistant logged (ASSIST_VERSION 1): whole minutes at a speed in km/h, the
+// distance in km when that was what was said, the grade in percent. Nothing for a set without minutes.
+const isCardioTick = ev => { const m = num(ev?.min); return Number.isInteger(m) && m >= 1 && m <= 360 }
+function cardioFrom (ev) {
+  if (!isCardioTick(ev)) return {}
+  const speed = num(ev.speed), km = num(ev.km), incline = num(ev.incline)
+  return {
+    min: num(ev.min), speed: speed != null && speed >= 0 && speed <= 60 ? speed : 0,
+    ...(km != null && km > 0 && km < 1000 ? { km } : {}),
+    ...(incline != null && incline > 0 && incline <= 40 ? { incline } : {}),
+  }
+}
+
+/**
+ * A plain row made a per-side one, for a tick that names a side and asks for it (`perSide`, an
+ * assistant's: "10 each side" of an exercise this session holds as a plain lift). The exercise
+ * becomes per side for the session, its rows not done yet with it (each side planned at the row's
+ * reps), as switching it per side on the phone does. Returns whether the row is per side now.
+ */
+export function sideWatchRow (s, [i, j]) {
+  const e = s?.active?.entries?.[i]
+  const row = e?.sets?.[j]
+  if (!row || s.active.editingWorkoutId) return false
+  if (isSideSet(row)) return true
+  if (row.done || row.min != null || row.sec != null) return false
+  const mode = modeOf({ ...(e.target || {}), id: e.id })
+  if (mode !== 'reps') return false
+  e.target = { ...(e.target || {}), side: true }
+  e.sets = e.sets.map(r => (r && !r.done && !isSideSet(r) && r.min == null && r.sec == null ? makeSideSet({ ...r, r: (Number(r.r) || 0) * 2 }) : r))
+  return isSideSet(e.sets[j])
+}
+
+/**
+ * Exercises of the running workout paired as a superset (an assistant's `superset` event: the
+ * exercise ids, in any order). They have to stand next to each other, as a superset does on the
+ * phone; a group one of them is in already is joined. Returns whether the workout changed.
+ */
+export function pairWatchSuperset (s, ev) {
+  const A = s?.active
+  if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || !Array.isArray(ev?.exIds)) return false
+  const ids = [...new Set(ev.exIds.filter(x => typeof x === 'string' || typeof x === 'number').map(String))].slice(0, 10)
+  if (ids.length < 2) return false
+  // The last entry of each exercise: what was just logged is at the end of the workout.
+  const at = ids.map(id => A.entries.map(e => String(e?.id)).lastIndexOf(id)).sort((a, b) => a - b)
+  if (at[0] < 0 || at[at.length - 1] - at[0] !== at.length - 1) return false
+  if (at.every(i => A.entries[i].sg && A.entries[i].sg === A.entries[at[0]].sg)) return false
+  let next = A.entries
+  for (let k = 0; k + 1 < at.length; k++) next = pairAdjacent(next, at[k], at[k + 1])
+  A.entries = next
+  return true
 }
 const whereOf = (ev, wid = ev.wid) => ({ wid, exId: ev.exId, entryIdx: ev.entryIdx, setIdx: ev.setIdx, ...(sideOf(ev.side) ? { side: sideOf(ev.side) } : {}), ...(sidOk(ev.sid) ? { sid: ev.sid } : {}) })
 
@@ -707,7 +763,7 @@ function claim (ev) {
  */
 // The events about one workout: they wait for a watch-started workout's start, and they tell that
 // the watch runs that workout.
-const WORKOUT_EVENTS = ['setDone', 'setHr', 'finish', 'discard', 'rest', 'addSet', 'removeSet']
+const WORKOUT_EVENTS = ['setDone', 'setHr', 'finish', 'discard', 'rest', 'addSet', 'removeSet', 'superset']
 export function applyEvents (events, getState, now) {
   if (!Array.isArray(events)) return []
   // What the watch's events change in the workout is the watch's activity, not the phone's.
@@ -770,13 +826,27 @@ function applyEach (events, getState, now = Date.now()) {
       } else if (ev.type === 'setDone' && saved) {
         if (!appHandlers) break
         appHandlers.patchSet(whereOf(ev), tickFields(ev), { ifNewer: num(ev.at) })
+      } else if (ev.type === 'setDone' && ours && isCardioTick(ev)) {
+        // A cardio set from an assistant: written into its row (made when the workout has none),
+        // minutes and all. The screen's own tick knows weight and reps only, and starts a rest.
+        if (!appHandlers?.ensureSet) break
+        if (!A.editingWorkoutId) appHandlers.ensureSet(whereOf(ev, A.id), tickFields(ev))
+      } else if (ev.type === 'superset' && ours) {
+        if (!appHandlers?.edit) break
+        appHandlers.edit(s => pairWatchSuperset(s, ev))
       } else if (ev.type === 'setDone' && ours) {
         if (!handlers) {
           // The tick is the workout screen's to apply: open it, and the queue drains when it binds.
           if (appHandlers?.openWorkout) appHandlers.openWorkout()
           break
         }
-        const hit = rowOf(A, ev)
+        let hit = rowOf(A, ev)
+        // An assistant's "each side" for a row this session holds as a plain one: made per side
+        // first (sideWatchRow), then ticked like any side. The row it names is made when missing.
+        if (ev.perSide === true && sideOf(ev.side) && !A.editingWorkoutId && appHandlers?.edit) {
+          if (!hit && appHandlers.ensureSet) { appHandlers.ensureSet(whereOf(ev, A.id), null); hit = rowOf(getState()?.S?.active || A, ev) }
+          if (hit) appHandlers.edit(s => sideWatchRow(s, hit))
+        }
         // `restEnd`: the end of the rest the watch started for this set (0: none), for the phone's
         // to end with it (watchTickRest).
         if (hit) handlers.setDone(hit[0], hit[1], { w: num(ev.w), r: num(ev.r), at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
@@ -1221,6 +1291,8 @@ async function runLink (p, { useStore, useUI }, { health = true, clips: withClip
         : { v: SNAPSHOT_VERSION, unit: S.unit === 'lb' ? 'lb' : 'kg', active: null, ready: null }
       // The phone's clock as it made this: each watch works out how far off its own clock is.
       snap.now = Date.now()
+      // What this app applies of an assistant's events (ASSIST_VERSION).
+      snap.assist = ASSIST_VERSION
       // Apple Health on the watch pauses with the Health module, as the phone's own sync does.
       const hOn = healthOn && isOn(S, 'health')
       snap.settings = { ...settingsForWatch(prefs, hOn), ...watchExtras(S, prefs.show), forgotten: forgottenForWatch(readForgottenPrefs(), gymReminderOn()) }

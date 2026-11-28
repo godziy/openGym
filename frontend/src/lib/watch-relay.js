@@ -13,6 +13,9 @@ import { startLinkSync } from './watch-sync.js'
 // How often the page looks for the watch's events while it is open. The phone's page sleeps in a
 // pocket anyway; what waits on the server is picked up when it wakes (watch-sync.js onVisible).
 export const RELAY_POLL_MS = 15000
+// While an AI assistant may log into the running workout (a scoped token that may change workouts,
+// api/server.js liveTokens): a set said to it should be on the screen about as soon as it is said.
+export const ASSIST_POLL_MS = 3000
 // "The watch is there right now": it checked in within this.
 const REACHABLE_MS = 2 * 60 * 1000
 
@@ -40,8 +43,10 @@ export async function relayUnlink (id = null, call = api) {
  * The WatchBridge over the server. `call` is lib/api.js api() (a test's stand-in), `doc` the
  * document whose visibility pauses the polling.
  */
-export function relayBridge ({ call = api, doc = globalThis.document, pollMs = RELAY_POLL_MS, now = () => Date.now(), signedIn = () => true } = {}) {
+export function relayBridge ({ call = api, doc = globalThis.document, pollMs = RELAY_POLL_MS, assistMs = ASSIST_POLL_MS, now = () => Date.now(), signedIn = () => true } = {}) {
   let paired = false
+  // How many assistants the server counts among the paired (0 for an older server).
+  let assistants = 0
   return {
     async status () {
       try {
@@ -49,9 +54,11 @@ export function relayBridge ({ call = api, doc = globalThis.document, pollMs = R
         if (!signedIn()) throw new Error('signed out')
         const r = await call('/api/watch/events')
         paired = Number(r?.paired) > 0
+        assistants = Number(r?.assistant) || 0
         return { supported: true, paired, installed: paired, activated: true, reachable: paired && now() - (Number(r?.seen) || 0) < REACHABLE_MS }
       } catch {
         paired = false
+        assistants = 0
         return { supported: true, paired: false, installed: false, activated: true, reachable: false }
       }
     },
@@ -63,6 +70,7 @@ export function relayBridge ({ call = api, doc = globalThis.document, pollMs = R
     async drain () {
       if (!paired) return { events: [] }
       const r = await call('/api/watch/events')
+      assistants = Number(r?.assistant) || 0
       return { events: Array.isArray(r?.events) ? r.events : [] }
     },
     async ack ({ ids }) {
@@ -77,8 +85,16 @@ export function relayBridge ({ call = api, doc = globalThis.document, pollMs = R
       }
       if (name !== 'watchEvent') return { remove () {} }
       // No push from the server: a look every few seconds while the page is in front and a watch
-      // is paired. The drain it starts is the one the native link's event starts.
-      const tm = setInterval(() => { if (paired && (!doc || doc.visibilityState !== 'hidden')) fn() }, pollMs)
+      // is paired, more often while an assistant is. The drain it starts is the one the native
+      // link's event starts.
+      const step = Math.max(250, Math.min(pollMs, assistMs))
+      let waited = 0
+      const tm = setInterval(() => {
+        waited += step
+        if (waited < (assistants > 0 ? Math.min(pollMs, assistMs) : pollMs)) return
+        waited = 0
+        if (paired && (!doc || doc.visibilityState !== 'hidden')) fn()
+      }, step)
       return { remove: () => clearInterval(tm) }
     },
     // The native link's extras, which a Zepp watch has no use for.

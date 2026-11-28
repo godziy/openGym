@@ -31,6 +31,11 @@ export const QUEUE_MAX = 500;
 // An event the page never came to fetch in two weeks is about a workout long over.
 export const EVENT_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
 export const EVENT_TYPES = new Set(['start', 'setDone', 'setHr', 'finish', 'discard', 'watchStatus', 'weighIn']);
+// What an AI assistant may send into the same mailbox with a scoped token that holds Workouts at
+// "Change directly" (docs/API_TOKENS.md, "The live workout"): start a session, log a set into the
+// running one, pair exercises as a superset, finish and save. Never a discard: what was logged
+// is thrown away in the app, by the person, or not at all.
+export const ASSISTANT_EVENT_TYPES = new Set(['start', 'setDone', 'superset', 'finish']);
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 12;
@@ -148,24 +153,25 @@ export function putSnapshot(box, json, now = Date.now()) {
 }
 
 // One event from the watch that holds up: an object with a short string id and a known type, small.
-function eventOk(ev) {
+function eventOk(ev, types = EVENT_TYPES) {
   if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return false;
   if (typeof ev.id !== 'string' || !ev.id || ev.id.length > 80) return false;
-  if (!EVENT_TYPES.has(ev.type)) return false;
+  if (!types.has(ev.type)) return false;
   try { return Buffer.byteLength(JSON.stringify(ev)) <= EVENT_MAX_BYTES; } catch { return false; }
 }
 
 /**
  * Events from a watch, queued in order. → the ids the watch may forget: queued now, queued before,
  * or refused for good (malformed). Ids missing from the answer (the queue is full) are sent again.
+ * `types`: the event types this sender may queue (a watch's, or an assistant's).
  */
-export function pushEvents(box, events, now = Date.now()) {
+export function pushEvents(box, events, now = Date.now(), types = EVENT_TYPES) {
   const done = [];
   if (!Array.isArray(events)) return done;
   box.events = box.events.filter(e => now - (e.at || 0) < EVENT_MAX_AGE_MS);
   const have = new Set(box.events.map(e => e.id));
   for (const ev of events.slice(0, EVENTS_PER_POST)) {
-    if (!eventOk(ev)) { if (ev && typeof ev.id === 'string' && ev.id.length <= 80) done.push(ev.id); continue; }
+    if (!eventOk(ev, types)) { if (ev && typeof ev.id === 'string' && ev.id.length <= 80) done.push(ev.id); continue; }
     if (have.has(ev.id)) { done.push(ev.id); continue; }
     if (box.events.length >= QUEUE_MAX) break;
     box.events.push({ id: ev.id, at: now, ev });

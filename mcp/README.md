@@ -68,7 +68,7 @@ the server's stderr.
 
 ## Tools
 
-Eleven read-only tools, and four that write:
+Thirteen read-only tools, and eight that write:
 
 | Tool | What it answers |
 |---|---|
@@ -83,7 +83,13 @@ Eleven read-only tools, and four that write:
 | `muscle_balance` | Which muscles I've trained this week/month/all-time, ranked + which I've neglected. |
 | `get_programme` | My programmes (routines as a block of weeks with %1RM / RPE targets), and which week of the running one I'm in. |
 | `search_exercises` | Which exercise ids match "romanian deadlift" or "rear delt, dumbbell"? The library (built in plus your own) with body part, target and equipment, so a routine the assistant writes uses the exact exercise. |
-| `log_workout` | *Writes.* "I did dumbbell curls, 12 kg, 12/12/10" → a logged session in your history, on every device. Cardio too: "20 min treadmill at 3.5 mph, incline 7". Needs pairing or a token: [Logging workouts](#logging-workouts). |
+| `get_body_measurements` | The body measurements log: girths, body fat, blood pressure and your own fields (muscle mass, visceral fat), with the list of fields the profile has. |
+| `get_current_session` | The workout running in the app right now: its exercises, each set planned or done, supersets, and whether the app is open. [The running workout](#the-running-workout). |
+| `log_sets` | *Writes.* "Did 8 at 60 on bench" → ticked in the workout on your screen, as if you had tapped it: the next open set, a new set, or the exercise added. Per-side sets and supersets too. |
+| `start_session` | *Writes.* Starts today's planned session, a routine by name, or a freestyle session in the app. |
+| `finish_session` | *Writes.* Finishes and saves the running workout, as the Finish button does. Only with `confirm: true`. |
+| `log_workout` | *Writes.* "I did dumbbell curls, 12 kg, 12/12/10" → a logged session in your history, on every device. Cardio too: "20 min treadmill at 3.5 mph, incline 7". Per-side sets (`left`, `right`) and supersets (one `superset` label on the exercises done in turns). For a session that is over and was not tracked in the app. Needs pairing or a token: [Logging workouts](#logging-workouts). |
+| `log_body` | *Writes.* A weigh-in, body measurements, and the numbers of a body-composition report (an InBody sheet, a smart scale): body fat is the built-in field, muscle mass, visceral fat and the rest become fields of your own. [Body data](#body-data). |
 | `create_routine` | *Writes.* "Squat 5 × 5 at 100 kg, plank 3 × 60 s, Tuesdays and Fridays" → a routine in your plan. |
 | `update_routine` | *Writes.* Rename, replace or append exercises, move to other weekdays; every slot keeps the settings you did not mention. `expected_revision` makes it all-or-nothing against what you saw. |
 | `delete_routine` | *Writes.* Only with `confirm: true` and the `expected_revision` from `get_routine`. |
@@ -163,13 +169,75 @@ Things to know about that token:
   (`OPENGYM_UID`); a token for another one is refused. The server can be remote: without
   `OPENGYM_DATA` the read tools have nothing to read, but `log_workout` still works.
 
+### Supersets and per-side sets
+
+Give the exercises done in turns the same `superset` label and list them next to each other; they
+are saved as one superset, the way the app saves one. A per-side set is `left` and `right` on the
+set, each with its reps and, when they differ, its own load:
+
+> "Lunges, 20 kg, 10 each side, then 10 left and 8 right. Superset of curls and pushdowns, three rounds of 12."
+
+One side alone is fine; the other counts for nothing. A per-side hold is one set per side.
+
 ### What it does not do (yet)
 
-- Supersets and per-side sets. Log those in the app.
 - Edit or delete a workout. Fix a mistake in the app's History.
-- Complete a routine's session. A logged workout is freestyle: it counts in history, stats,
-  1RM, PRs and the muscle map, and like any freestyle session it can inform a routine that has
-  no history of its own, but it does not tick off a planned day or a coach week's session.
+- Complete a routine's session. A workout logged with `log_workout` is freestyle: it counts in
+  history, stats, 1RM, PRs and the muscle map, and like any freestyle session it can inform a
+  routine that has no history of its own, but it does not tick off a planned day or a coach
+  week's session. For that, log into the session running in the app: see below.
+
+## The running workout
+
+`log_workout` files a session that is over. What you are doing right now goes into the workout
+running in the app instead, with `log_sets`:
+
+> "Did 8 at 62.5 on bench." "Another set, same weight, 7 reps." "Superset of curls and pushdowns, 12 each."
+
+The set is ticked in the session on your screen as if you had tapped it: the next open set of that
+exercise (so the planned day is the one being done), a new set after the last, or the exercise
+added to the session when it is not in it. The rest timer starts, a record is marked, and Finish
+saves it like any other session. `start_session` starts today's plan, a routine or a freestyle
+session; `finish_session` saves it; `get_current_session` reads it.
+
+How it gets there: the running workout is never in the profile's document, it stays on the device
+that runs it. The app already talks to watches through a mailbox on your own server
+(docs/ZEPP_OS.md); a scoped token that holds Workouts at **Change directly** reaches the same
+mailbox, so to the app the assistant is one more watch. That is why:
+
+- It needs a **scoped token** (`ogt_…`, or the connector sign-in), not a paired session, and the
+  app signed in to your server, with Watch on under Settings → Modules.
+- **Open the app once** after connecting the assistant: it then keeps a snapshot of the session
+  on the server. Until it has, the tools say so and send nothing.
+- A set shows up **when the app is in front**. While you are talking to the assistant on the same
+  phone, openGym is in the background and asleep; the sets wait in order and appear the moment you
+  switch back. With the app open on another screen they appear within about three seconds.
+- A stock app from before this (the App Store or Play build, until it ships there) takes plain
+  sets, holds and sides of exercises that are already per side. Supersets, cardio and switching an
+  exercise to per side from the assistant need the app this repository builds, which your own
+  server serves as the web app. The tools say which it is talking to.
+
+At most 300 sets an hour per token (`TOKEN_LIVE_PER_HOUR` on the api).
+
+## Body data
+
+`log_body` files a weigh-in and a day's body measurements:
+
+> "72.4 kg this morning." "Waist 82, body fat 18.2 %."
+
+and the numbers of a body-composition report. Share a photo or screenshot of an InBody result
+sheet (or its numbers) with the assistant: it reads them, shows you what it read, and logs the
+weight as a weigh-in, body fat as the built-in field, and everything else (skeletal muscle mass,
+body fat mass, body water, visceral fat level, BMI, basal metabolic rate, the InBody score) as
+fields of your own, made the first time and reused after, so each becomes one line in the app's
+charts. The report's own date is the date it is logged for.
+
+There is no link to the InBody app or its cloud: the numbers come from what you show the assistant.
+A scale that writes to Apple Health or Health Connect reaches openGym's weigh-ins through the phone
+app by itself (docs/INTEGRATIONS.md).
+
+It needs Body weight and Body measurements at Change directly; with only one of them, that half
+works and the other is refused in words.
 
 ## Without the data folder: through your server (#880)
 
@@ -241,7 +309,10 @@ a laptop and fails under `CI`). The workout it builds is tested in
   `state-<uid>.json` directly: the api is the one writer of that file, and its sync stamps are
   what keep a write from being undone by the next phone that merges.
   - **Done:** `log_workout`, on the paired-session token (`scripts/pair.mjs`).
-  - Next: `add_bodyweight`, `edit_routine`, `assign_weekday`, `override_day`, log corrections.
+  - **Done:** routines (`create_routine`, `update_routine`, `delete_routine`), body data
+    (`log_body`), supersets and per-side sets, and the running workout (`log_sets`,
+    `start_session`, `finish_session`) through the watch mailbox.
+  - Next: `override_day`, log corrections.
 - **Phase 3:** Streamable HTTP transport, opt-in 4th container in `docker-compose.yml`. Same
   tool implementations, second transport — the MCP SDK supports both behind one tool registration.
 

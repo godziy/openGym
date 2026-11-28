@@ -85,6 +85,25 @@ describe('the relay bridge', () => {
     expect(st).toHaveBeenCalledTimes(1)
   })
 
+  it('looks more often while an assistant may log into the workout, and as before once it is gone', async () => {
+    vi.useFakeTimers()
+    const s = server()
+    const call = vi.fn(async (path, opts) => ({ ...(await s.call(path, opts)), ...(s.box.assistant ? { assistant: s.box.assistant } : {}) }))
+    s.box.assistant = 1
+    const b = relayBridge({ call, doc: { visibilityState: 'visible' }, pollMs: 15000, assistMs: 3000 })
+    await b.status()
+    const fn = vi.fn()
+    const sub = b.addListener('watchEvent', fn)
+    vi.advanceTimersByTime(15000)
+    expect(fn).toHaveBeenCalledTimes(5)
+    // The token was revoked: the next look says so, and the pace is a watch's again.
+    s.box.assistant = 0
+    await b.drain()
+    vi.advanceTimersByTime(30000)
+    expect(fn).toHaveBeenCalledTimes(7)
+    sub.remove()
+  })
+
   it('pairs, lists and unpairs through the server', async () => {
     const call = vi.fn(async path => (path === '/api/watch/pair' ? { code: 'AAAA-BBBB-CCCC', exp: 5 } : { links: [{ id: 'x' }] }))
     expect(await relayPairCode(call)).toEqual({ code: 'AAAA-BBBB-CCCC', exp: 5 })

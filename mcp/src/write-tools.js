@@ -56,7 +56,8 @@ const inputOf = p => ({
     createCustom: ex.create_custom,
     bodyPart: ex.body_part,
     note: ex.note,
-    sets: (ex.sets || []).map(s => ({ reps: s.reps, seconds: s.seconds, weight: s.weight, warmup: s.warmup, failure: s.failure, rir: s.rir, rpe: s.rpe, minutes: s.minutes, speed: s.speed, distance: s.distance, incline: s.incline })),
+    superset: ex.superset,
+    sets: (ex.sets || []).map(s => ({ reps: s.reps, seconds: s.seconds, weight: s.weight, warmup: s.warmup, failure: s.failure, rir: s.rir, rpe: s.rpe, minutes: s.minutes, speed: s.speed, distance: s.distance, incline: s.incline, left: s.left, right: s.right })),
   })),
 })
 
@@ -83,6 +84,8 @@ function viewOf(w, S, resolved, speedUnit = speedUnitOf(S)) {
         ...(r?.input !== undefined && r.input !== v.name ? { you_said: r.input } : {}),
         ...(r?.created ? { new_custom_exercise: true } : {}),
         ...(r?.weightMeans ? { weight_means: r.weightMeans === 'each' ? 'per dumbbell' : 'both dumbbells together' } : {}),
+        ...(e.sg ? { superset: e.sg } : {}),
+        ...(e.target?.side ? { per_side: true } : {}),
         // The numbers spelled out next to the app's own label ("12×10 F": 12 kg, 10 reps, to
         // failure), so reading it back to the user cannot swap the weight and the reps.
         sets: e.sets.map((row, i) => row.min != null ? {
@@ -94,6 +97,12 @@ function viewOf(w, S, resolved, speedUnit = speedUnitOf(S)) {
           ...(speedUnit === 'mph' ? { distance_mi: Math.round((row.km ?? row.speed * row.min / 60) / KMH_PER_MPH * 100) / 100 } : { distance_km: Math.round((row.km ?? row.speed * row.min / 60) * 100) / 100 }),
           ...(row.incline ? { incline: row.incline } : {}),
           ...(row.rpe != null ? { rpe: row.rpe } : {}),
+        } : row.sides ? {
+          // A per-side set: each limb's own numbers; a side not trained is left out.
+          label: v.sets[i].label,
+          ...Object.fromEntries([['left', row.sides.L], ['right', row.sides.R]].filter(([, x]) => x?.done).map(([k, x]) => [k, { reps: x.r, weight: Number(x.w) || 0, ...(x.rir != null ? { rir: x.rir } : {}), ...(x.rpe != null ? { rpe: x.rpe } : {}) }])),
+          ...(row.phase === 'warmup' ? { warmup: true } : {}),
+          ...(row.failure ? { failure: true } : {}),
         } : ({
           label: v.sets[i].label,
           weight: Number(row.w) || 0,
@@ -109,8 +118,16 @@ function viewOf(w, S, resolved, speedUnit = speedUnitOf(S)) {
   }
 }
 
+const sideSchema = z.object({
+  reps: z.number().int().min(1).max(LOG_LIMITS.maxReps).describe('Reps done on this side.'),
+  weight: z.number().min(0).optional().describe('This side\'s load, when it differs from the set\'s weight.'),
+  rir: z.number().min(0).max(10).optional(),
+  rpe: z.number().min(6).max(10).optional(),
+})
 const setSchema = z.object({
-  reps: z.number().int().min(1).max(LOG_LIMITS.maxReps).optional().describe('Reps done. Give reps for a rep exercise, or seconds for a hold, never both in one exercise.'),
+  reps: z.number().int().min(1).max(LOG_LIMITS.maxReps).optional().describe('Reps done. Give reps for a rep exercise, or seconds for a hold, never both in one exercise. Not with left/right.'),
+  left: sideSchema.optional().describe('A per-side set (lunge, one-arm row): the left side. "10 each side at 20 kg" is {weight: 20, left: {reps: 10}, right: {reps: 10}}. One side alone is fine.'),
+  right: sideSchema.optional().describe('The right side of a per-side set.'),
   seconds: z.number().min(1).max(LOG_LIMITS.maxSec).optional().describe('Seconds held, for a timed exercise (plank, hang, wall sit).'),
   weight: z.number().min(0).optional().describe('Load in `unit`. Omit or 0 for bodyweight. On an assistance machine it is the help (less is better). For dumbbells: as the profile logs that exercise (see weight_means in the reply).'),
   warmup: z.boolean().optional().describe('A warm-up set: kept out of volume, PRs and the next suggested weight.'),
@@ -133,7 +150,9 @@ export const logWorkout = {
     'Only set create_custom for an exercise the user confirms is not in the library.',
     'Call with dry_run: true first when you had to interpret anything, show the user the preview, and log it once they agree.',
     'Cardio is minutes per set plus speed or distance and an optional incline: "20 min treadmill walk at 3.5 mph, incline 7" is {exercise: "treadmill", sets: [{minutes: 20, speed: 3.5, incline: 7}]} with speed_unit "mph".',
-    'Calling again with the same description does not log it twice. Supersets are not supported here.',
+    'Per-side work is left and right on each set. Exercises done in turns as a superset get the same `superset` label and are listed next to each other.',
+    'This files a finished session into the history. For what the user is doing right now in the session running in their app, use log_sets instead.',
+    'Calling again with the same description does not log it twice.',
   ].join(' '),
   schema: {
     date: isoDate().optional().describe('YYYY-MM-DD the session was done; defaults to today. Not in the future.'),
@@ -148,6 +167,7 @@ export const logWorkout = {
       create_custom: z.boolean().optional().describe('Create this as the user\'s own exercise when the library has nothing matching. Only after the user confirms.'),
       body_part: z.enum(BODY_PARTS).optional().describe('Body part of a new custom exercise, when its name does not say.'),
       note: z.string().max(280).optional().describe('A note on this exercise today.'),
+      superset: z.string().max(20).optional().describe('A label ("A") shared by the exercises done in turns as one superset. They must follow each other in this list.'),
       sets: z.array(setSchema).min(1).max(LOG_LIMITS.maxSets),
     })).min(1).max(LOG_LIMITS.maxExercises),
     dry_run: z.boolean().optional().describe('Build and return the preview without saving anything.'),

@@ -23,7 +23,8 @@ Each category is **Off**, **See** or **Change directly**:
 Settings such as units, the week start and progression defaults ride along with any token that
 sees anything (they are needed to read the rest the way the app does) and are never writable.
 Never in any token's read: progress photos, the profile picture, the Coach's conversation, the
-workout in progress, linked services and the server's sync bookkeeping. Workouts may name a photo
+workout in progress (a token that may change workouts reaches it another way, see
+[The live workout](#the-live-workout)), linked services and the server's sync bookkeeping. Workouts may name a photo
 or video by its hash; the file itself needs a signed-in session.
 
 ## The routes
@@ -46,6 +47,25 @@ that moved is a `409` with the current scoped document, never a blind overwrite.
 
 A planner that writes your week (#566) holds Plans at Change directly, reads `/api/token/data`,
 changes `queue` or `routines`, and PUTs it back with the revision it read.
+
+## The live workout
+
+The workout in progress is never in the document (it stays on the device that runs it), so no
+token reads it there. A token that holds **Workouts at Change directly** reaches it the way a watch
+does, through the profile's mailbox on the server (api/watch-relay.js):
+
+| Route | What it does |
+|---|---|
+| `GET /api/token/live` | the app's last snapshot of the running workout (`json`, a JSON text, null before the app sent one), the events it has not applied yet (`pending`), when it last looked (`polled`) and the server's clock (`now`) |
+| `POST /api/token/live` | `{ events }`: `start` (a session), `setDone` (a set into the running session), `superset` (exercises paired) and `finish` (finish and save), each with a unique `id` |
+
+The app applies the events through its own actions, as it applies a watch's
+(frontend/src/lib/watch-sync.js), once each, when it is open and signed in. While such a token
+exists the app counts it as a paired watch: it keeps its snapshot on the server and looks for
+events every few seconds while it is in front. A token cannot discard a workout, and it never sees
+the snapshot of another profile. `TOKEN_LIVE_PER_HOUR` (300) posts an hour per token; a session
+started or finished is in the admin activity log, single sets are not. The MCP server's `log_sets`
+is the client of these two routes (mcp/src/live.js).
 
 ## Limits and logs
 

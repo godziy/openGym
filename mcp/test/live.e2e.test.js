@@ -1,0 +1,205 @@
+// The running workout and body data end to end: an official MCP client over http.js, the real
+// api/server.js in a child process, and the page's side played by plain requests with a session
+// (its snapshot up, its look into the mailbox, its acknowledgement), which is all the page does
+// there. What the page then does with the events is frontend/src/lib/watch-sync*.test.js.
+// Needs api/'s dependencies, like http.e2e.test.js.
+import { describe, test, expect, beforeAll, afterAll } from 'vitest'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import http from 'node:http'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+
+const API = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'api')
+const HAVE_API = fs.existsSync(path.join(API, 'node_modules', '@simplewebauthn', 'server'))
+if (!HAVE_API && process.env.CI) throw new Error('api/node_modules is missing: run `npm ci` in api/ before the MCP tests in CI')
+
+const SECRET = crypto.randomBytes(32).toString('hex')
+const A = 'u_live_a', B = 'u_live_b'
+const cookie = uid => {
+  const payload = `${uid}:${Date.now() + 86400000}:0:c`
+  return 'gymsid=' + payload + '.' + crypto.createHmac('sha256', SECRET).update(payload).digest('base64url')
+}
+const DOC = () => ({
+  unit: 'kg', restSec: 120, routines: [{ id: 'r1', name: 'Push', ex: [{ id: '0025', sets: 2, reps: 8, weight: 60, mode: 'reps' }], _ts: 1000 }], week: {},
+  workouts: [], exWeights: {}, customEx: [], bodyweight: [{ d: '2026-10-13', w: 80, t: 1000 }], measurements: [], customMeasurements: [],
+  _rev: 5, _wid: 'w-seed', _ts: 1000,
+})
+const row = (w, r) => ({ w, r, sec: null, done: false, warmup: false })
+const SNAP = active => JSON.stringify({
+  v: 1, unit: 'kg', restSec: 120, assist: 1, now: Date.now(),
+  ready: { today: null, others: [{ routineIds: ['r1'], name: 'Push', entries: [{ id: '0025', name: 'Barbell Bench Press', mode: 'reps', sets: [row(60, 8), row(60, 8)] }] }] },
+  active,
+})
+
+let child, dataDir, apiBase, mcp, mcpUrl, log = ''
+const stored = uid => JSON.parse(fs.readFileSync(path.join(dataDir, `state-${uid}.json`), 'utf8'))
+const page = async (uid, method, p, body) => {
+  const r = await fetch(apiBase + p, { method, headers: { Cookie: cookie(uid), 'Sec-Fetch-Site': 'same-origin', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) })
+  return r.json()
+}
+const makeToken = async (uid, scopes) => (await page(uid, 'POST', '/api/tokens', { name: 'Assistant', scopes })).token
+async function connect(token) {
+  const client = new Client({ name: 'test', version: '1' })
+  await client.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers: { Authorization: 'Bearer ' + token } } }))
+  return client
+}
+const call = async (client, name, args = {}) => {
+  const r = await client.callTool({ name, arguments: args })
+  const text = r.content[0].text
+  return r.isError ? { error: text } : JSON.parse(text)
+}
+
+describe.skipIf(!HAVE_API)('the running workout and body data over MCP', () => {
+  beforeAll(async () => {
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gym-mcp-live-'))
+    fs.writeFileSync(path.join(dataDir, 'secret'), SECRET, { mode: 0o600 })
+    fs.writeFileSync(path.join(dataDir, 'db.json'), JSON.stringify({ users: [A, B].map(id => ({ id, name: id, created: new Date().toISOString() })), creds: [], subs: [], invites: [] }))
+    for (const u of [A, B]) fs.writeFileSync(path.join(dataDir, `state-${u}.json`), JSON.stringify(DOC()))
+    child = spawn(process.execPath, ['server.js'], {
+      cwd: API, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, PORT: '0', DATA_DIR: dataDir, ORIGIN: 'http://localhost:8080', RP_ID: 'localhost', MCP: 'on' },
+    })
+    child.stderr.on('data', d => { log += d })
+    const port = await new Promise((resolve, reject) => {
+      const give = setTimeout(() => reject(new Error('server never announced a port:\n' + log)), 20000)
+      child.stdout.on('data', d => { log += d; const m = /gym-api on :(\d+)/.exec(log); if (m) { clearTimeout(give); resolve(+m[1]) } })
+      child.once('exit', code => { clearTimeout(give); reject(new Error(`server exited (${code}):\n${log}`)) })
+    })
+    apiBase = `http://127.0.0.1:${port}`
+    delete process.env.OPENGYM_DATA
+    // The page here never looks by itself, so nothing is waited for.
+    process.env.OPENGYM_LIVE_WAIT_MS = '0'
+    const { createMcpHandler } = await import('../src/http.js')
+    const handle = createMcpHandler({ apiUrl: apiBase, allowedOrigins: [] })
+    mcp = http.createServer((req, res) => handle(req, res))
+    await new Promise(r => mcp.listen(0, '127.0.0.1', r))
+    mcpUrl = `http://127.0.0.1:${mcp.address().port}/mcp`
+  }, 30000)
+  afterAll(() => { delete process.env.OPENGYM_LIVE_WAIT_MS; child?.kill('SIGKILL'); mcp?.close(); fs.rmSync(dataDir, { recursive: true, force: true }) })
+
+  test('a token that may change workouts is offered the live tools, and logs into the session the page reported', async () => {
+    const token = await makeToken(A, { workouts: 'apply' })
+    const client = await connect(token)
+    const names = (await client.listTools()).tools.map(t => t.name)
+    expect(names).toEqual(expect.arrayContaining(['get_current_session', 'log_sets', 'start_session', 'finish_session', 'log_workout']))
+    expect(names).not.toContain('log_body')
+
+    // Before the app has opened: nothing to see, nothing sent.
+    expect(await call(client, 'get_current_session')).toMatchObject({ running: null, connected: false })
+    expect(await call(client, 'log_sets', { exercises: [{ exercise: 'bench press', sets: [{ reps: 8 }] }] })).toMatchObject({ logged: false, connected: false })
+
+    // The app opens: it learns it has an assistant, and leaves its snapshot.
+    expect((await page(A, 'GET', '/api/watch/events'))).toMatchObject({ paired: 1, assistant: 1, events: [] })
+    await page(A, 'PUT', '/api/watch/snapshot', { json: SNAP({ id: 'w-live', name: 'Push', start: Date.now() - 60000, unit: 'kg', cur: 0, entries: [{ id: '0025', name: 'Barbell Bench Press', mode: 'reps', sets: [row(60, 8), row(60, 8)] }] }) })
+    const seen = await call(client, 'get_current_session')
+    expect(seen).toMatchObject({ running: true, name: 'Push', app: 'open now' })
+    expect(seen.exercises[0]).toMatchObject({ name: 'Barbell Bench Press', open: 2 })
+
+    const r = await call(client, 'log_sets', { exercises: [
+      { exercise: 'bench', superset: 'A', sets: [{ reps: 8, weight: 62.5 }] },
+      { exercise: 'dumbbell curl', superset: 'A', sets: [{ weight: 12, left: { reps: 12 }, right: { reps: 10 } }] },
+    ] })
+    expect(r.logged).toBe(true)
+    expect(r.exercises.map(e => [e.name, e.added_to_session, e.superset])).toEqual([['Barbell Bench Press', undefined, 'A'], ['dumbbell biceps curl', true, 'A']])
+
+    // What the page finds when it looks: the ticks in order, then the pairing.
+    const box = await page(A, 'GET', '/api/watch/events')
+    expect(box.events.map(e => [e.type, e.exId, e.entryIdx, e.setIdx, e.side, e.w, e.r])).toEqual([
+      ['setDone', '0025', 0, 0, undefined, 62.5, 8],
+      ['setDone', '0294', 1, 0, 'L', 12, 12],
+      ['setDone', '0294', 1, 0, 'R', 12, 10],
+      ['superset', undefined, undefined, undefined, undefined, undefined, undefined],
+    ])
+    expect(box.events[3].exIds).toEqual(['0025', '0294'])
+    expect(box.events[1].perSide).toBe(true)
+    expect(box.events.slice(0, 3).map(e => e.restEnd)).toEqual([0, 0, undefined])
+
+    // Until the page has taken them they are laid over its snapshot: the next set is the next row.
+    const laid = await call(client, 'get_current_session')
+    expect(laid.waiting_for_app).toBe(4)
+    expect(laid.exercises[0].sets.map(s => s.done)).toEqual([true, false])
+    await call(client, 'log_sets', { exercises: [{ exercise: 'bench', sets: [{ reps: 7, weight: 62.5 }] }] })
+    const two = await page(A, 'GET', '/api/watch/events')
+    expect(two.events[4]).toMatchObject({ exId: '0025', setIdx: 1, r: 7 })
+
+    // The page applies and acknowledges: nothing waits, and the document was never touched.
+    await page(A, 'POST', '/api/watch/ack', { ids: two.events.map(e => e.id) })
+    expect((await call(client, 'get_current_session')).waiting_for_app).toBeUndefined()
+    expect(stored(A)._rev).toBe(5)
+    expect(stored(A).workouts).toEqual([])
+    await client.close()
+  })
+
+  test('nothing running: a routine is started by name, and the sets go into the session it begins', async () => {
+    const token = await makeToken(B, { workouts: 'apply', plans: 'view' })
+    const client = await connect(token)
+    await page(B, 'GET', '/api/watch/events')
+    await page(B, 'PUT', '/api/watch/snapshot', { json: SNAP(null) })
+    expect(await call(client, 'get_current_session')).toMatchObject({ running: false, other_routines: [{ name: 'Push', routine_ids: ['r1'] }] })
+    const started = await call(client, 'start_session', { routine: 'push' })
+    expect(started).toMatchObject({ started: true, name: 'Push' })
+    const r = await call(client, 'log_sets', { exercises: [{ exercise: 'bench press', sets: [{ reps: 8 }] }] })
+    expect(r).toMatchObject({ logged: true, workout: 'Push' })
+    expect(r.started_session).toBeUndefined()
+    const box = await page(B, 'GET', '/api/watch/events')
+    expect(box.events.map(e => e.type)).toEqual(['start', 'setDone'])
+    expect(box.events[0].routineIds).toEqual(['r1'])
+    expect(box.events[1]).toMatchObject({ wid: box.events[0].wid, exId: '0025', entryIdx: 0, setIdx: 0, r: 8 })
+    expect('w' in box.events[1]).toBe(false)
+    expect(await call(client, 'finish_session', { confirm: true })).toMatchObject({ finished: true, sets_done: 1 })
+    expect((await page(B, 'GET', '/api/watch/events')).events[2]).toMatchObject({ type: 'finish', wid: box.events[0].wid })
+    await client.close()
+  })
+
+  test('a token without Change directly for workouts gets none of it', async () => {
+    const client = await connect(await makeToken(A, { workouts: 'view', plans: 'apply' }))
+    const names = (await client.listTools()).tools.map(t => t.name)
+    for (const n of ['get_current_session', 'log_sets', 'start_session', 'finish_session', 'log_body']) expect(names).not.toContain(n)
+    await client.close()
+  })
+
+  test('log_body: a scale report into the weigh-ins and the measurements, read back, and only what the token may change', async () => {
+    const client = await connect(await makeToken(A, { bodyweight: 'apply', measurements: 'apply' }))
+    const report = {
+      date: '2026-10-20', time: '07:10', weight: 72.4, measurements: { bodyFat: 18.2, waist: 82 },
+      custom: [{ name: 'Skeletal muscle mass', value: 34.1, unit: 'kg' }, { name: 'Visceral fat level', value: 6, unit: 'none' }],
+      note: 'InBody at the gym',
+    }
+    const dry = await call(client, 'log_body', { ...report, dry_run: true })
+    expect(dry).toMatchObject({ logged: false, dry_run: true, would_log: { date: '2026-10-20', weight: { value: 72.4, unit: 'kg', time: '07:10' }, new_fields: ['Skeletal muscle mass', 'Visceral fat level'] } })
+    expect(stored(A)._rev).toBe(5)
+    const r = await call(client, 'log_body', report)
+    expect(r).toMatchObject({ logged: true, date: '2026-10-20', revision: 6 })
+    const S = stored(A)
+    expect(S.bodyweight.map(b => [b.d, b.w])).toEqual([['2026-10-13', 80], ['2026-10-20', 72.4]])
+    expect(S.measurements[0]).toMatchObject({ d: '2026-10-20', bodyFat: 18.2, waist: 82, note: 'InBody at the gym' })
+    expect(S.customMeasurements.map(c => [c.name, c.unit])).toEqual([['Skeletal muscle mass', 'kg'], ['Visceral fat level', 'none']])
+    // everything else of the profile as it was
+    expect(S.routines[0].name).toBe('Push')
+    expect(S.workouts).toEqual([])
+
+    const back = await call(client, 'get_body_measurements')
+    expect(back.fields.yours).toEqual([{ name: 'Skeletal muscle mass', unit: 'kg' }, { name: 'Visceral fat level', unit: 'none' }])
+    expect(back.entries).toEqual([{ date: '2026-10-20', waist: 82, bodyFat: 18.2, yours: [{ name: 'Skeletal muscle mass', value: 34.1, unit: 'kg' }, { name: 'Visceral fat level', value: 6, unit: 'none' }], note: 'InBody at the gym' }])
+    expect((await call(client, 'get_bodyweight')).latest).toMatchObject({ date: '2026-10-20', weight: 72.4 })
+
+    // A problem saves nothing and names the fields there are.
+    const bad = await call(client, 'log_body', { date: '2026-10-21', custom: [{ name: 'Bone mass', value: 3.1 }] })
+    expect(bad.logged).toBe(false)
+    expect(bad.fields.yours.map(f => f.name)).toContain('Skeletal muscle mass')
+    expect(stored(A)._rev).toBe(6)
+    await client.close()
+
+    const weightOnly = await connect(await makeToken(B, { bodyweight: 'apply', measurements: 'view' }))
+    expect((await call(weightOnly, 'log_body', { date: '2026-10-20', weight: 81 })).logged).toBe(true)
+    const refused = await call(weightOnly, 'log_body', { date: '2026-10-20', measurements: { bodyFat: 20 } })
+    expect(refused.error).toMatch(/ESCOPE.*Body measurements/)
+    expect(stored(B).measurements).toEqual([])
+    await weightOnly.close()
+  })
+})

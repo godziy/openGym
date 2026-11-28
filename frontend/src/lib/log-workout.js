@@ -16,7 +16,7 @@ import { exerciseCandidates, importId, bpFromName } from './import-csv.js'
 import { bestWeightFor, bestWeightForEntry, workoutVolume, EFFORT } from './history.js'
 import { buildCompletedWorkout } from './finish-workout.js'
 import { withMeaning, entryDbLoad } from './dumbbells.js'
-import { isWarmupRow } from './workout-model.js'
+import { isWarmupRow, isSideSet, hasCompletedWork, syncSideAggregate } from './workout-model.js'
 import { insertChronological, backfillStart } from './backfill.js'
 import { rebuildPrHistory } from './workout-date.js'
 import { stampWorkout } from './sync-merge.js'
@@ -97,6 +97,39 @@ function rowOf(set, mode, toProfile) {
   return { row }
 }
 
+// One described per-side set (a lunge, a one-arm row: "10 each side at 20 kg", or left and right
+// apart) as the row the app stores for a unilateral exercise: both limbs in `sides`, the row's own
+// numbers their summary (workout-model.js syncSideAggregate). `weight`, `rir` and `rpe` given on
+// the set itself stand for both sides; a side nobody named was not done.
+function sideRowOf(set, mode, toProfile) {
+  if (mode === 'time') return { problem: 'a per-side hold is logged as one set per side, each with its seconds' }
+  if (set.reps != null) return { problem: 'a per-side set gives left and right reps, not reps of its own' }
+  const isSide = v => v != null && typeof v === 'object' && !Array.isArray(v)
+  if ((set.left != null && !isSide(set.left)) || (set.right != null && !isSide(set.right))) return { problem: 'left and right are each { reps, weight? }' }
+  const sides = {}
+  for (const [key, name] of [['L', 'left'], ['R', 'right']]) {
+    const given = set[name]
+    if (given == null) continue
+    const reps = num(given.reps)
+    if (!Number.isInteger(reps) || reps < 1 || reps > LOG_LIMITS.maxReps) return { problem: `${name}.reps must be a whole number 1–${LOG_LIMITS.maxReps}` }
+    const { row, problem } = rowOf({ reps, weight: given.weight ?? set.weight, rir: given.rir ?? set.rir, rpe: given.rpe ?? set.rpe }, 'reps', toProfile)
+    if (problem) return { problem: `${name}: ${problem}` }
+    sides[key] = row
+  }
+  const done = sides.L || sides.R
+  if (!done) return { problem: 'a per-side set needs left, right or both' }
+  // The side that was not trained: the same load, no reps, not done (it counts for nothing).
+  const idle = { w: done.w, r: 0, done: false }
+  const row = { sides: { L: sides.L || idle, R: sides.R || idle } }
+  if (set.warmup === true) row.phase = 'warmup'
+  if (set.failure === true) {
+    if (set.warmup === true) return { problem: 'a warm-up set is not taken to failure' }
+    row.failure = true
+  }
+  return { row: syncSideAggregate(row) }
+}
+const sided = s => s?.left != null || s?.right != null
+
 // A cardio exercise's described sets as the rows the app stores: { min, speed (km/h), km?, incline?,
 // rpe?, done }, as a cardio set finished on the phone. Minutes are whole, as the app's stepper is;
 // a distance stands in for the speed (and is kept, lib/distance.js); no weight, reps or RIR.
@@ -106,7 +139,7 @@ function cardioRows(sets, at, ex, speedUnit, problems) {
   const distUnit = speedUnit === 'mph' ? 'mi' : 'km'
   sets.forEach((s, j) => {
     const where = `${at}.sets[${j}]`
-    for (const k of ['reps', 'seconds', 'weight', 'rir']) if (s?.[k] != null) { problems.push({ field: where, problem: `a cardio set is minutes (and speed or distance), not ${k}` }); return }
+    for (const k of ['reps', 'seconds', 'weight', 'rir', 'left', 'right']) if (s?.[k] != null) { problems.push({ field: where, problem: `a cardio set is minutes (and speed or distance), not ${k}` }); return }
     if (s?.warmup === true || s?.failure === true) { problems.push({ field: where, problem: 'a cardio set is not a warm-up or taken to failure' }); return }
     const min = num(s?.minutes)
     if (!Number.isInteger(min) || min < 1 || min > LOG_LIMITS.maxCardioMin) { problems.push({ field: where + '.minutes', problem: `whole minutes, 1–${LOG_LIMITS.maxCardioMin}` }); return }
@@ -144,8 +177,13 @@ function cardioRows(sets, at, ex, speedUnit, problems) {
  * Build the workout a description stands for, against profile `S`, without touching it.
  *
  * `input`: { date: 'YYYY-MM-DD', start?: 'HH:MM', durationMin?, name?, note?, unit?: 'kg'|'lb',
- *   exercises: [{ exercise, createCustom?, bodyPart?, note?,
- *     sets: [{ reps? | seconds?, weight?, warmup?, failure?, rir? | rpe? }] }] }
+ *   exercises: [{ exercise, createCustom?, bodyPart?, note?, superset?,
+ *     sets: [{ reps? | seconds? | left?/right? ({ reps, weight?, rir? | rpe? }), weight?, warmup?,
+ *              failure?, rir? | rpe? }] }] }
+ *
+ * `superset`: a label ("A") shared by exercises done in turns. They have to follow each other in
+ * the description, as the app's own supersets do, and are saved with one group id (`sg`).
+ * `left`/`right`: a per-side set of a unilateral exercise, each limb with its own reps and load.
  *
  * Returns { workout, past, customEx, resolved } or { problems }: every problem in the whole
  * description at once, so one round trip to the user settles them all.
@@ -183,6 +221,12 @@ export function buildLoggedWorkout(S, input, { now = Date.now(), unit: fallbackU
   const customEx = []
   const resolved = []
   const entries = []
+  // One per entry, in step with `entries`: its superset label and where it was given, or null.
+  const labels = []
+  const labelOf = (ex, at) => {
+    const label = String(ex?.superset ?? '').trim().slice(0, 20)
+    return label ? { label, field: at } : null
+  }
   exercises.slice(0, LOG_LIMITS.maxExercises).forEach((ex, i) => {
     const at = `exercises[${i}]`
     let hit = resolveExercise({ ...S, customEx: [...(S.customEx || []), ...customEx] }, ex?.exercise)
@@ -213,6 +257,7 @@ export function buildLoggedWorkout(S, input, { now = Date.now(), unit: fallbackU
       if (!rows) return
       const note = String(ex.note ?? '').trim().slice(0, 280)
       entries.push({ id: hit.id, sets: rows, target: { id: hit.id, mode: 'cardio' }, ...(note ? { note } : {}) })
+      labels.push(labelOf(ex, at))
       resolved.push({ input: ex.exercise, id: hit.id, name: hit.name, mode: 'cardio', ...(hit.created ? { created: true } : {}) })
       return
     }
@@ -220,7 +265,7 @@ export function buildLoggedWorkout(S, input, { now = Date.now(), unit: fallbackU
       problems.push({ field: at + '.sets', problem: 'minutes, speed, distance and incline are for cardio exercises; this one takes reps or seconds' })
       return
     }
-    const timed = sets.some(s => s?.seconds != null), counted = sets.some(s => s?.reps != null)
+    const timed = sets.some(s => s?.seconds != null), counted = sets.some(s => s?.reps != null || (sided(s) && s?.seconds == null))
     if (timed && counted) {
       problems.push({ field: at + '.sets', problem: 'every set is reps or every set is seconds, not a mix' })
       return
@@ -229,6 +274,12 @@ export function buildLoggedWorkout(S, input, { now = Date.now(), unit: fallbackU
     const rows = []
     sets.forEach((s, j) => {
       const where = `${at}.sets[${j}]`
+      if (sided(s)) {
+        const { row, problem } = sideRowOf(s, mode, toProfile)
+        if (problem) problems.push({ field: where, problem })
+        else rows.push(row)
+        return
+      }
       const v = mode === 'time' ? num(s?.seconds) : num(s?.reps)
       const ok = mode === 'time'
         ? v != null && v >= 1 && v <= LOG_LIMITS.maxSec
@@ -243,13 +294,29 @@ export function buildLoggedWorkout(S, input, { now = Date.now(), unit: fallbackU
     })
     // The meaning of a dumbbell weight is stamped the way a freestyle entry gets it (sheets.jsx
     // swapActiveWorkoutExercise): the exercise's own default, so "20 each" stays 20 each.
-    const cfg = mode === 'time' ? { id: hit.id, mode: 'time' } : { id: hit.id }
+    // Per-side rows make it a unilateral exercise for this session (history.js isPerSide reads `side`).
+    const perSide = rows.some(isSideSet)
+    const cfg = mode === 'time' ? { id: hit.id, mode: 'time' } : perSide ? { id: hit.id, side: true } : { id: hit.id }
     const fixed = meanings && Object.hasOwn(meanings, hit.id) ? meanings[hit.id] : null
     const target = fixed === 'each' || fixed === 'total' ? { ...cfg, dbLoad: fixed } : fixed === 'as' ? cfg : withMeaning(S, cfg, hit.id)
     const note = String(ex.note ?? '').trim().slice(0, 280)
     entries.push({ id: hit.id, sets: rows, target, ...(note ? { note } : {}) })
-    resolved.push({ input: ex.exercise, id: hit.id, name: hit.name, mode, ...(target.dbLoad ? { weightMeans: target.dbLoad } : {}), ...(hit.created ? { created: true } : {}) })
+    labels.push(labelOf(ex, at))
+    resolved.push({ input: ex.exercise, id: hit.id, name: hit.name, mode, ...(perSide ? { perSide: true } : {}), ...(target.dbLoad ? { weightMeans: target.dbLoad } : {}), ...(hit.created ? { created: true } : {}) })
   })
+  // Supersets: the exercises that share a label, which have to stand next to each other (the app
+  // shows a superset as neighbours with one group id, history.js contiguousSgGroup). Only when
+  // every exercise made it this far: a label's neighbours are not known while one is missing.
+  if (!problems.length) {
+    const runs = new Map()
+    labels.forEach((l, i) => { if (l) runs.set(l.label, [...(runs.get(l.label) || []), i]) })
+    for (const [label, at] of runs) {
+      const field = labels[at[0]].field + '.superset'
+      if (at.length < 2) problems.push({ field, problem: `superset "${label}" has one exercise: give the same label to the exercises done in turns, or leave it out` })
+      else if (at[at.length - 1] - at[0] !== at.length - 1) problems.push({ field, problem: `the exercises of superset "${label}" must follow each other in the list` })
+      else for (const i of at) { entries[i].sg = `sg-${at[0]}-${at[at.length - 1]}`; resolved[i].superset = label }
+    }
+  }
   if (problems.length) return { problems }
 
   const past = date < today
@@ -306,8 +373,13 @@ export function buildLoggedWorkout(S, input, { now = Date.now(), unit: fallbackU
         // Cardio's fields join only when there are any: every lifting description keeps the id it
         // always had, so a retry across versions still finds its workout.
         const cardio = [s.minutes, s.speed, s.distance, s.incline]
-        return cardio.some(v => v != null) ? [...row, ...cardio.map(v => v ?? null), input.speedUnit ?? null] : row
-      })]),
+        const base = cardio.some(v => v != null) ? [...row, ...cardio.map(v => v ?? null), input.speedUnit ?? null] : row
+        // The two sides of a per-side set, likewise only when it has them.
+        const side = v => (v == null ? null : [v.reps ?? null, v.weight ?? null, v.rir ?? null, v.rpe ?? null])
+        return sided(s) ? [...base, 'sides', side(s.left), side(s.right)] : base
+      }),
+      // A superset label, only when given.
+      ...(String(ex.superset ?? '').trim() ? [String(ex.superset).trim().slice(0, 20)] : [])]),
   ]))
   // A custom exercise's muscles go with the entry, as Finish writes them: a device that deletes
   // the exercise without ever having seen this workout would otherwise leave its sets crediting
@@ -366,7 +438,7 @@ export function appendLoggedWorkout(S, built, { now = Date.now(), allowDuplicate
   } else {
     w.prs = []
     w.entries.forEach(e => {
-      const loads = e.sets.filter(s => s.done && !isWarmupRow(s)).map(s => s.w).filter(x => x > 0)
+      const loads = e.sets.filter(s => hasCompletedWork(s) && !isWarmupRow(s)).map(s => s.w).filter(x => x > 0)
       const mx = loads.length ? loads.reduce((a, b) => betterWeight(e.id, a, b)) : 0
       if (beatsWeight(e.id, mx, bestWeightFor(S, e.id, entryDbLoad(e)))) w.prs.push(e.id)
     })

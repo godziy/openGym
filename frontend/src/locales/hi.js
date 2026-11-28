@@ -6111,4 +6111,5 @@ export default {
   "{0} working sets": "{0} वर्किंग सेट",
   "Checked against {0} earlier scan: off by {1} on average.": "{0} पिछले स्कैन से तुलना: औसतन {1} का अंतर।",
   "Checked against {0} earlier scans: off by {1} on average.": "{0} पिछले स्कैन से तुलना: औसतन {1} का अंतर।",
+  "Your body targets and how they are going, near the top of Home.": "आपके शरीर के लक्ष्य और उनकी प्रगति, होम पर ऊपर।",
 }

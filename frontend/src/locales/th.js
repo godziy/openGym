@@ -6122,4 +6122,5 @@ export default {
   "{0} working sets": "{0} เซ็ตหลัก",
   "Checked against {0} earlier scan: off by {1} on average.": "ตรวจกับการสแกนก่อนหน้า {0} ครั้ง: คลาดเฉลี่ย {1}",
   "Checked against {0} earlier scans: off by {1} on average.": "ตรวจกับการสแกนก่อนหน้า {0} ครั้ง: คลาดเฉลี่ย {1}",
+  "Your body targets and how they are going, near the top of Home.": "เป้าหมายร่างกายของคุณและความคืบหน้า อยู่ด้านบนของหน้าแรก",
 }

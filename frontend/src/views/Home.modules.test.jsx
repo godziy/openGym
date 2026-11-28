@@ -8,7 +8,8 @@ import { useStore } from '../store/useStore.js'
 import { presetModules } from '../lib/modules.js'
 import Home from './Home.jsx'
 
-vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }))
+const mocks = vi.hoisted(() => ({ nav: vi.fn() }))
+vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.nav }))
 vi.mock('../sheets.jsx', () => ({
   starterPlanSheet: vi.fn(), bwSheet: vi.fn(), goalSheet: vi.fn(), dayOverrideSheet: vi.fn(),
   calendarSheet: vi.fn(), startFlow: vi.fn(), bwDeltaColor: () => '', weighInsSheet: vi.fn(),
@@ -76,6 +77,25 @@ describe('Home follows the modules', () => {
     expect(host.querySelector('[data-week-review]')).toBeTruthy()
     mountWith(undefined, { weekReviews, homeWeekReview: false })
     expect(host.querySelector('[data-week-review]')).toBeNull()
+  })
+
+  it('the Targets card: only with a target, right under today and above the review; its switch and Body hide it', () => {
+    const weekReviews = { '2026-11-23': { at: Date.now(), by: 'claude', headline: 'A steady week.', changed: ['Three sessions.'], next: ['Same again.'], _ts: 1 } }
+    // no target: Home stays quiet, no hint card
+    mountWith(undefined, { weekReviews, targetW: null, bodyGoals: {} })
+    expect(host.querySelector('[data-targets-card]')).toBeNull()
+    mountWith(undefined, { weekReviews, targetW: 76, homeWeekReview: true })
+    const targets = host.querySelector('[data-targets-card]')
+    expect(targets).toBeTruthy()
+    expect(targets.previousElementSibling.querySelector('[data-tour="today"]')).toBeTruthy()
+    expect(targets.nextElementSibling.matches('[data-week-review]')).toBe(true)
+    mocks.nav.mockClear()
+    act(() => targets.click())
+    expect(mocks.nav).toHaveBeenCalledWith('/targets', { state: { from: '/home' } })
+    mountWith(undefined, { targetW: 76, homeTargets: false })
+    expect(host.querySelector('[data-targets-card]')).toBeNull()
+    mountWith({ body: false }, { targetW: 76 })
+    expect(host.querySelector('[data-targets-card]')).toBeNull()
   })
 
   it('the old check-in switch still hides its card until Modules decides', () => {

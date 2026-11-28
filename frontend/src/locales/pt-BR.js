@@ -4540,6 +4540,7 @@ export const PT_BR_OVERRIDES = {
   "{0} working sets": "{0} séries válidas",
   "Checked against {0} earlier scan: off by {1} on average.": "Comparada com {0} medição anterior: desvio médio de {1}.",
   "Checked against {0} earlier scans: off by {1} on average.": "Comparada com {0} medições anteriores: desvio médio de {1}.",
+  "Your body targets and how they are going, near the top of Home.": "Suas metas corporais e como elas estão indo, no topo do Início.",
 }
 
 export default { ...pt, ...PT_BR_OVERRIDES }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { t, tn } from '../lib/i18n.js'
 import { fmtDate, fmtDur, todayISO, MONTHS } from '../lib/format.js'
@@ -279,14 +279,20 @@ function Stale({ paths }) {
   </div>
 }
 
+// The screens Targets is opened from, and the name its back button says.
+const BACK = { '/home': () => t('Home'), '/stats': () => t('Stats'), '/body-composition': () => t('Body composition') }
+
 export default function Targets() {
   const nav = useNavigate()
+  const loc = useLocation()
   const S = useStore(s => s.S)
-  const paths = useMemo(() => goalPaths(S), [S.bodyGoals, S.targetW, S.unit, S.measurements, S.bodyweight]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Back goes where it was opened from, the way Muscles does (router state `from`); Home by default.
+  const back = BACK[loc.state?.from] ? loc.state.from : '/home'
+  const paths = useMemo(() => goalPaths(S), [S.bodyGoals, S.targetW, S.unit, S.measurements, S.bodyweight, S.workouts]) // eslint-disable-line react-hooks/exhaustive-deps
   const [pick, setPick] = useState(null)
   const g = paths.find(p => p.metric === pick) || paths[0]
   const header = <div className="hdr">
-    <button className="iconbtn" data-back="/stats" onClick={() => nav('/stats')} aria-label={t('Stats')}><Icon name="chevronLeft" /></button>
+    <button className="iconbtn" data-back={back} onClick={() => nav(back)} aria-label={BACK[back]()}><Icon name="chevronLeft" /></button>
     <div style={{ flex: 1, marginInlineStart: 12 }}><h1>{t('Targets')}</h1><div className="sub">{t('Set with Claude')}</div></div>
   </div>
   if (!g) return <div className="narrow bs tp">

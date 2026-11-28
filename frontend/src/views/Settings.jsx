@@ -1163,6 +1163,11 @@ export default function Settings({ page = null, find = null, via = null, entryKe
           subtitle={t('A small hint on Home about what has rested and what is still recovering.')}>
           <Switch aria-label={t('Recovery tips')} checked={S.recoveryHint !== false} onChange={v => update(s => { setRecoveryHint(s, v) })} />
         </Row>}
+        {/* The body targets on Home (components/BodyTargets.jsx), shown there once one is set. */}
+        {on('body') && <Row icon="target" iconTint="var(--orange)" title={t('Targets')}
+          subtitle={t('Your body targets and how they are going, near the top of Home.')}>
+          <Switch aria-label={t('Targets')} checked={S.homeTargets !== false} onChange={v => update(s => { s.homeTargets = v })} />
+        </Row>}
         {/* The weekly review an assistant writes (components/WeekReview.jsx): offered once there is
             one, or while it is switched off, so the switch can always be found again. */}
         {(S.homeWeekReview === false || reviewsOf(S).length > 0) && <Row icon="sparkles" iconTint="var(--orange)" title={t('Weekly review')}

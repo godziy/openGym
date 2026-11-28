@@ -6111,4 +6111,5 @@ export default {
   "{0} working sets": { one: "{0} seria robocza", few: "{0} serie robocze", many: "{0} serii roboczych", other: "{0} serii roboczej" },
   "Checked against {0} earlier scan: off by {1} on average.": "Porównano z {0} wcześniejszym pomiarem: średnio o {1} obok.",
   "Checked against {0} earlier scans: off by {1} on average.": { one: "Porównano z {0} wcześniejszym pomiarem: średnio o {1} obok.", few: "Porównano z {0} wcześniejszymi pomiarami: średnio o {1} obok.", many: "Porównano z {0} wcześniejszymi pomiarami: średnio o {1} obok.", other: "Porównano z {0} wcześniejszymi pomiarami: średnio o {1} obok." },
+  "Your body targets and how they are going, near the top of Home.": "Twoje cele sylwetki i jak idą, wysoko na ekranie głównym.",
 }

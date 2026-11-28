@@ -315,7 +315,7 @@ export default function BodyComposition() {
   if (!scan) return <div className="narrow bs bc">
     {header}{picker}
     {/* A weight goal needs no scan, so the targets show before the first one. */}
-    {readGoals(S).length > 0 && <TargetsCard S={S} />}
+    {readGoals(S).length > 0 && <TargetsCard S={S} from="/body-composition" />}
     <div className="card">
       <h2 style={{ margin: '0 0 6px' }}>{t('No scans yet')}</h2>
       <p className="muted small" style={{ margin: '0 0 14px' }}>{t('In the InBody app, export your results as a CSV file, then choose that file here. Every row becomes a scan, and a file you import again only adds what is new.')}</p>
@@ -351,7 +351,7 @@ export default function BodyComposition() {
     </div>
 
     {/* The way in to the targets (views/Targets.jsx), with or without any. */}
-    <TargetsCard S={S} />
+    <TargetsCard S={S} from="/body-composition" />
 
     <Figure S={S} scans={scans} i={i} />
     <Trends scans={scans} i={i} />

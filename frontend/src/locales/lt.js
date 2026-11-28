@@ -6107,4 +6107,5 @@ export default {
   "{0} working sets": { one: "{0} darbinė serija", few: "{0} darbinės serijos", many: "{0} darbinės serijos", other: "{0} darbinių serijų" },
   "Checked against {0} earlier scan: off by {1} on average.": "Palyginta su {0} ankstesniu matavimu: vidutiniškai {1} paklaida.",
   "Checked against {0} earlier scans: off by {1} on average.": { one: "Palyginta su {0} ankstesniu matavimu: vidutiniškai {1} paklaida.", few: "Palyginta su {0} ankstesniais matavimais: vidutiniškai {1} paklaida.", many: "Palyginta su {0} ankstesnių matavimų: vidutiniškai {1} paklaida.", other: "Palyginta su {0} ankstesnių matavimų: vidutiniškai {1} paklaida." },
+  "Your body targets and how they are going, near the top of Home.": "Jūsų kūno tikslai ir kaip sekasi, pagrindinio ekrano viršuje.",
 }

@@ -6111,4 +6111,5 @@ export default {
   "{0} working sets": "{0} séries efetivas",
   "Checked against {0} earlier scan: off by {1} on average.": "Comparada com {0} medição anterior: desvio médio de {1}.",
   "Checked against {0} earlier scans: off by {1} on average.": "Comparada com {0} medições anteriores: desvio médio de {1}.",
+  "Your body targets and how they are going, near the top of Home.": "As tuas metas corporais e como estão a correr, no topo do Início.",
 }

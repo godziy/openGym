@@ -6190,4 +6190,5 @@ export default {
   "{0} working sets": "{0}টি ওয়ার্কিং সেট",
   "Checked against {0} earlier scan: off by {1} on average.": "{0}টি আগের স্ক্যানের সাথে মেলানো: গড়ে {1} পার্থক্য।",
   "Checked against {0} earlier scans: off by {1} on average.": "{0}টি আগের স্ক্যানের সাথে মেলানো: গড়ে {1} পার্থক্য।",
+  "Your body targets and how they are going, near the top of Home.": "আপনার শরীরের লক্ষ্য আর অগ্রগতি, হোমের উপরের দিকে।",
 }

@@ -6121,4 +6121,5 @@ export default {
   "{0} working sets": "{0} serie allenanti",
   "Checked against {0} earlier scan: off by {1} on average.": "Confrontata con {0} scansione precedente: scarto medio di {1}.",
   "Checked against {0} earlier scans: off by {1} on average.": "Confrontata con {0} scansioni precedenti: scarto medio di {1}.",
+  "Your body targets and how they are going, near the top of Home.": "I tuoi obiettivi fisici e come stanno andando, in alto nella Home.",
 }

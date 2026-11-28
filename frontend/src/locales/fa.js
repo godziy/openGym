@@ -6077,4 +6077,5 @@ export default {
   "{0} working sets": "{0} ست اصلی",
   "Checked against {0} earlier scan: off by {1} on average.": "با {0} اسکن قبلی مقایسه شد: میانگین خطا {1}.",
   "Checked against {0} earlier scans: off by {1} on average.": "با {0} اسکن قبلی مقایسه شد: میانگین خطا {1}.",
+  "Your body targets and how they are going, near the top of Home.": "هدف‌های بدنی شما و روندشان، در بالای صفحه خانه.",
 }

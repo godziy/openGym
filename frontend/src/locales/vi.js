@@ -6077,4 +6077,5 @@ export default {
   "{0} working sets": "{0} hiệp chính",
   "Checked against {0} earlier scan: off by {1} on average.": "Đã so với {0} lần đo trước: lệch trung bình {1}.",
   "Checked against {0} earlier scans: off by {1} on average.": "Đã so với {0} lần đo trước: lệch trung bình {1}.",
+  "Your body targets and how they are going, near the top of Home.": "Mục tiêu cơ thể của bạn và tiến độ, ở phía trên Trang chủ.",
 };

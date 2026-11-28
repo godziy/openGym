@@ -6158,4 +6158,5 @@ export default {
   "{0} working sets": "{0} arbetsset",
   "Checked against {0} earlier scan: off by {1} on average.": "Jämförd med {0} tidigare mätning: i snitt {1} fel.",
   "Checked against {0} earlier scans: off by {1} on average.": "Jämförd med {0} tidigare mätningar: i snitt {1} fel.",
+  "Your body targets and how they are going, near the top of Home.": "Dina kroppsmål och hur det går, högt upp på startsidan.",
 }

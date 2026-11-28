@@ -6114,4 +6114,5 @@ export default {
   "{0} working sets": "{0} munkasorozat",
   "Checked against {0} earlier scan: off by {1} on average.": "{0} korábbi méréssel összevetve: átlagosan {1} eltérés.",
   "Checked against {0} earlier scans: off by {1} on average.": "{0} korábbi méréssel összevetve: átlagosan {1} eltérés.",
+  "Your body targets and how they are going, near the top of Home.": "A testi céljaid és hogy állsz velük, a kezdőlap tetején.",
 }

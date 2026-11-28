@@ -6051,4 +6051,5 @@ export default {
   "{0} working sets": "{0} arbejdssæt",
   "Checked against {0} earlier scan: off by {1} on average.": "Sammenlignet med {0} tidligere måling: i snit {1} ved siden af.",
   "Checked against {0} earlier scans: off by {1} on average.": "Sammenlignet med {0} tidligere målinger: i snit {1} ved siden af.",
+  "Your body targets and how they are going, near the top of Home.": "Dine kropsmål og hvordan det går, øverst på Hjem.",
 }

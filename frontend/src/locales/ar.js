@@ -6166,4 +6166,5 @@ export default {
   "{0} working sets": { zero: "{0} مجموعة عمل", one: "{0} مجموعة عمل", two: "{0} مجموعة عمل", few: "{0} مجموعات عمل", many: "{0} مجموعة عمل", other: "{0} مجموعة عمل" },
   "Checked against {0} earlier scan: off by {1} on average.": "قورن بـ {0} فحص سابق: متوسط الفرق {1}.",
   "Checked against {0} earlier scans: off by {1} on average.": { zero: "قورن بـ {0} فحص سابق: متوسط الفرق {1}.", one: "قورن بـ {0} فحص سابق: متوسط الفرق {1}.", two: "قورن بـ {0} فحص سابق: متوسط الفرق {1}.", few: "قورن بـ {0} فحوصات سابقة: متوسط الفرق {1}.", many: "قورن بـ {0} فحصًا سابقًا: متوسط الفرق {1}.", other: "قورن بـ {0} فحص سابق: متوسط الفرق {1}." },
+  "Your body targets and how they are going, near the top of Home.": "أهداف جسمك وكيف تسير، في أعلى الرئيسية.",
 }

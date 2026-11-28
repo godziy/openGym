@@ -38,6 +38,7 @@ import { FastingLine } from '../components/SisterApps.jsx'
 import { ChallengesCard } from '../components/Challenges.jsx'
 import { isOn } from '../lib/modules.js'
 import WeekReviewCard from '../components/WeekReview.jsx'
+import TargetsCard from '../components/BodyTargets.jsx'
 
 // Home = what to do now + a quick glance. Deep charts & history live in Stats.
 export default function Home() {
@@ -220,6 +221,10 @@ export default function Home() {
       </div>}
       <SeasonDeco spot="home-hero" />
     </div>
+
+    {/* The body targets set through Claude (views/Targets.jsx), once there is one: the Body
+        module's, and off in Settings → Look & Home → On Home. */}
+    {on('body') && S.homeTargets !== false && <TargetsCard S={S} from="/home" quiet />}
 
     {/* The weekly review an assistant wrote (lib/week-review.js), with the weeks before it. Only
         when there is one; off in Settings → Look & Home → On Home. */}

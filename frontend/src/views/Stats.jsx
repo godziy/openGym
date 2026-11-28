@@ -57,7 +57,7 @@ import { activityStimuli } from '../lib/activities.js'
 import { isoRun } from '../lib/bidi.js'
 import { inbodyScans } from '../lib/inbody.js'
 import { ScanSummary, ScanFinding } from '../components/BodyScan.jsx'
-import TargetsCard from '../components/BodyTargets.jsx'
+import { readGoals } from '../lib/body-goals.js'
 
 // Set 1 to 5 on the per-set chart — system colours, so each line keeps its hue in dark mode.
 const SET_COLORS = ['var(--blue)', 'var(--green)', 'var(--orange)', 'var(--purple)', 'var(--pink)']
@@ -894,6 +894,10 @@ export default function Stats() {
   // The scans an InBody device wrote (views/BodyComposition.jsx): the latest one leads Body.
   const bodyScans = bodyOn ? inbodyScans(S) : []
   const linkRows = [
+    // The body targets set through Claude (views/Targets.jsx): their card is on Home, so this row
+    // is the way in from here, and the only one while no target is set.
+    bodyOn && <Row key="tg" title={t('Targets')} accessory="chevron" className="stats-link" value={readGoals(S).length ? String(readGoals(S).length) : null}
+      onClick={() => nav('/targets', { state: { from: '/stats' } })} />,
     bodyOn && <Row key="bc" title={t('Body composition')} accessory="chevron" className="stats-link"
       value={bodyScans.length ? fmtDate(bodyScans[0].d, true) : null}
       subtitle={bodyScans.length ? null : t('Import the scans from your InBody.')}
@@ -978,8 +982,6 @@ export default function Stats() {
 
     {bodyOn && <section className="stats-sect" id="stats-body" data-stats-sect="body" aria-labelledby="stats-h-body">
       <h2 className="stats-sect-h" id="stats-h-body">{t('Body')}</h2>
-    {/* The body targets set through Claude, first: one tap to their paths (views/Targets.jsx). */}
-    <TargetsCard S={S} />
     {bodyScans.length > 0 && <div className="card tappable bs" {...tappable(() => nav('/body-composition'))}>
       <div className="row between" style={{ marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>{t('Body composition')}</h2>

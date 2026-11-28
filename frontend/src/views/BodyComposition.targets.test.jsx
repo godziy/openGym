@@ -72,7 +72,7 @@ describe('Targets card on the Body composition screen', () => {
     expect(before(card, host.querySelector('.bc-figcard'))).toBe(true)
     expect(host.querySelectorAll('[data-targets-card]')).toHaveLength(1)
     act(() => card.click())
-    expect(mocks.nav).toHaveBeenCalledWith('/targets')
+    expect(mocks.nav).toHaveBeenCalledWith('/targets', { state: { from: '/body-composition' } })
   })
   it('without goals: the title and how to set one, and it still opens Targets', async () => {
     seed({ rows: [NEW, OLD] })
@@ -83,7 +83,7 @@ describe('Targets card on the Body composition screen', () => {
     expect(text(host, '.tg-hint')).toMatch(/tell Claude/)
     expect(card.querySelector('.tg-row')).toBeNull()
     act(() => card.click())
-    expect(mocks.nav).toHaveBeenCalledWith('/targets')
+    expect(mocks.nav).toHaveBeenCalledWith('/targets', { state: { from: '/body-composition' } })
   })
   it('a weight goal shows before the first scan, above No scans yet', async () => {
     seed({ bodyweight: [{ d: '2026-03-01', w: 82 }, { d: '2026-03-18', w: 81.2 }], goals: [{ metric: 'weight', target: 78, by: '2026-06-01' }] })
@@ -107,7 +107,7 @@ describe('Targets card on the Body composition screen', () => {
     expect(all(host, '.bs-fig-v')).toEqual(['70.0', '30.0', '20.0'])
     const card = host.querySelector('[data-targets-card]')
     card.remove()
-    expect(host.textContent).not.toMatch(/est\.|[Ee]stimate/)
+    expect(host.textContent).not.toMatch(/\best\.|[Ee]stimat/)
   })
   it('no scans and no goals: no Targets card', async () => {
     seed()

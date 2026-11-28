@@ -6111,4 +6111,5 @@ export default {
   "{0} working sets": "본 세트 {0}개",
   "Checked against {0} earlier scan: off by {1} on average.": "이전 검사 {0}번과 비교: 평균 {1} 차이.",
   "Checked against {0} earlier scans: off by {1} on average.": "이전 검사 {0}번과 비교: 평균 {1} 차이.",
+  "Your body targets and how they are going, near the top of Home.": "몸 목표와 진행 상황을 홈 위쪽에 보여 줘요.",
 }

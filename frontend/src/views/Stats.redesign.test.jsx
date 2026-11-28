@@ -92,7 +92,7 @@ describe('Stats redesign: Overview', () => {
     mount(Object.assign(clone(DEF), buildDemoState()))
     const list = card('#stats-body [data-stats-links]')
     const titles = [...list.querySelectorAll('.lrow-t')].map(t => t.textContent)
-    expect(titles.slice(0, 4)).toEqual(['Body composition', 'Body measurements', 'Progress photos', 'Structural balance'])
+    expect(titles.slice(0, 5)).toEqual(['Targets', 'Body composition', 'Body measurements', 'Progress photos', 'Structural balance'])
     expect(titles).toContain('Your year')
     // rows, not cards with a paragraph and an Open button
     expect(btn(host, 'Open')).toBeUndefined()
@@ -108,22 +108,20 @@ describe('Stats redesign: Overview', () => {
 })
 
 describe('Stats redesign: Targets', () => {
-  it('the Targets card leads Body and opens Targets; with no goals it says how to set one', () => {
+  const targetsRow = () => [...host.querySelectorAll('#stats-body [data-stats-links] button')].find(b => b.querySelector('.lrow-t')?.textContent === 'Targets')
+  it('no Targets card any more: a Targets row first under Body, with the count, opening Targets', () => {
     mount(small({ bodyweight: [{ d: '2026-09-01', w: 82 }], targetW: 78 }))
-    const body = card('#stats-body')
-    const first = body.querySelector('.stats-sect-h').nextElementSibling
-    expect(first.matches('[data-targets-card]')).toBe(true)
-    expect(first.querySelector('.tg-row-n b').textContent).toBe('Body weight')
-    click(first)
-    expect(mocks.nav).toHaveBeenCalledWith('/targets')
-    act(() => root.unmount()); root = createRoot(host)
+    expect(host.querySelector('[data-targets-card]')).toBeNull()
+    const row = targetsRow()
+    expect(row).toBeTruthy()
+    expect(row.textContent).toContain('1')
+    click(row)
+    expect(mocks.nav).toHaveBeenCalledWith('/targets', { state: { from: '/stats' } })
+  })
+  it('with no target the row is still there, the only way in from here', () => {
     mount(small())
-    const empty = card('#stats-body [data-targets-card]')
-    expect(empty.querySelector('.tg-hint').textContent).toMatch(/tell Claude/)
-    click(empty)
-    expect(mocks.nav).toHaveBeenLastCalledWith('/targets')
-    // the card is always there, so the links list has no row for it
-    expect([...host.querySelectorAll('[data-stats-links] .lrow-t')].map(t => t.textContent)).not.toContain('Targets')
+    expect(host.querySelector('[data-targets-card]')).toBeNull()
+    expect(targetsRow().textContent).toBe('Targets')
   })
 })
 
@@ -134,10 +132,9 @@ describe('Stats redesign: the estimate stays on Targets', () => {
     const bodyweight = [{ d: '2026-09-01', w: 82 }, { d: '2026-09-20', w: 81.4 }]
     mount(small({ bodyweight, targetW: 78, measurements: [scan('2026-09-01', { w: 82, fat: 16, smm: 36, pbf: 19.5 })],
       workouts: [done('2026-09-10', 'chest', 12), done('2026-09-25', 'chest', 12)] }))
-    // the Targets card says the estimate
-    expect(card('#stats-body [data-targets-card]').textContent).toMatch(/est\./)
+    expect(host.querySelector('#stats-body').textContent).not.toMatch(/\best\.|[Ee]stimat/)
     const weight = [...host.querySelectorAll('#stats-body .card')].find(c => c.querySelector('h2')?.textContent === 'Body weight')
-    expect(weight.textContent).not.toMatch(/est\.|[Ee]stimate/)
+    expect(weight.textContent).not.toMatch(/\best\.|[Ee]stimat/)
     const chart = mocks.charts.at(-1)
     expect(chart.points.map(p => p.y)).toEqual([82, 81.4])
   })

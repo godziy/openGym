@@ -6077,4 +6077,5 @@ export default {
   "{0} working sets": { one: "{0} pracovní série", few: "{0} pracovní série", many: "{0} pracovní série", other: "{0} pracovních sérií" },
   "Checked against {0} earlier scan: off by {1} on average.": "Porovnáno s {0} dřívějším měřením: v průměru vedle o {1}.",
   "Checked against {0} earlier scans: off by {1} on average.": { one: "Porovnáno s {0} dřívějším měřením: v průměru vedle o {1}.", few: "Porovnáno s {0} dřívějšími měřeními: v průměru vedle o {1}.", many: "Porovnáno s {0} dřívějšími měřeními: v průměru vedle o {1}.", other: "Porovnáno s {0} dřívějšími měřeními: v průměru vedle o {1}." },
+  "Your body targets and how they are going, near the top of Home.": "Tvoje tělesné cíle a jak se ti daří, nahoře na obrazovce Domů.",
 }

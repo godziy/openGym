@@ -5,6 +5,7 @@
  */
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ nav: vi.fn() }))
@@ -43,12 +44,12 @@ function person({ goals = true } = {}) {
 }
 
 const mounted = []
-function render() {
+function render(from) {
   const host = document.createElement('div')
   document.body.appendChild(host)
   const root = createRoot(host)
   mounted.push(root)
-  act(() => root.render(<Targets />))
+  act(() => root.render(<MemoryRouter initialEntries={[{ pathname: '/targets', state: from ? { from } : null }]}><Targets /></MemoryRouter>))
   return host
 }
 const text = (host, sel) => host.querySelector(sel)?.textContent || ''
@@ -71,13 +72,23 @@ afterEach(() => {
 })
 
 describe('Targets', () => {
-  it('the header goes back to Stats, and the lead says which are on their path and which are not', () => {
+  it('back goes where it was opened from, the way Muscles does, and Home by default', () => {
+    person()
+    for (const [from, to, label] of [['/stats', '/stats', 'Stats'], ['/body-composition', '/body-composition', 'Body composition'], ['/home', '/home', 'Home'], [undefined, '/home', 'Home'], ['/settings', '/home', 'Home']]) {
+      mocks.nav.mockClear()
+      const host = render(from)
+      const back = host.querySelector('[data-back]')
+      expect(back.dataset.back).toBe(to)
+      expect(back.getAttribute('aria-label')).toBe(label)
+      press(back)
+      expect(mocks.nav).toHaveBeenCalledWith(to)
+      act(() => { while (mounted.length) mounted.pop().unmount() })
+    }
+  })
+  it('the lead says which are on their path and which are not', () => {
     person()
     const host = render()
     expect(text(host, 'h1')).toBe('Targets')
-    const back = host.querySelector('[data-back="/stats"]')
-    press(back)
-    expect(mocks.nav).toHaveBeenCalledWith('/stats')
     expect(text(host, '.tp-lead')).toBe('Body weight is on its path. Skeletal muscle mass is behind. Body fat has had no scan since the target was set.')
     expect(text(host, '.tp-lead span')).toBe('Skeletal muscle mass is behind. Body fat has had no scan since the target was set.')
   })
@@ -337,7 +348,7 @@ describe('Targets with an estimate between scans', () => {
     const paths = goalPaths(S, { now: NOW })
     const host = document.createElement('div'); document.body.appendChild(host)
     const root = createRoot(host); mounted.push(root)
-    act(() => root.render(<TargetsCard S={S} />))
+    act(() => root.render(<MemoryRouter><TargetsCard S={S} /></MemoryRouter>))
     const row = m => host.querySelector(`[data-metric="${m}"]`)
     expect(text(row('pbf'), '.tg-est')).toBe(' est.')
     expect(row('weight').querySelector('.tg-est')).toBeNull()

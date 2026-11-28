@@ -85,7 +85,7 @@ function ReviewSheet({ week, close }) {
   return <div className="bs wr wr-sheet in">
     <h3>{t('Weekly review')}</h3>
     <div className="wr-by"><span>{rangeOf(r)}</span></div>
-    <ReviewBody S={S} r={r} open onGoal={() => { close(); nav('/targets') }} />
+    <ReviewBody S={S} r={r} open onGoal={() => { close(); nav('/targets', { state: { from: '/home' } }) }} />
     <div className="wr-foot"><span>{t('Written by {0}', writer(r.by))}{r.at ? ' · ' + writtenAt(r.at) : ''}</span></div>
   </div>
 }
@@ -113,7 +113,7 @@ function Latest({ S, r, earlier }) {
         <span className="wr-mark" aria-hidden="true"><Icon name="sparkles" /></span>
         <span>{t('Weekly review')} · {rangeOf(r)}</span>
       </div>
-      <ReviewBody S={S} r={r} open={open} animate={!still} onGoal={() => nav('/targets')} />
+      <ReviewBody S={S} r={r} open={open} animate={!still} onGoal={() => nav('/targets', { state: { from: '/home' } })} />
       <div className="wr-foot">
         <span>{t('Written by {0}', writer(r.by))}{r.at ? ' · ' + writtenAt(r.at) : ''}</span>
         {more && <button type="button" className="wr-toggle" aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? t('Show less') : t('Show all')}</button>}

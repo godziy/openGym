@@ -6111,4 +6111,5 @@ export default {
   "{0} working sets": "{0} séries de travail",
   "Checked against {0} earlier scan: off by {1} on average.": "Comparé à {0} bilan précédent : écart moyen de {1}.",
   "Checked against {0} earlier scans: off by {1} on average.": "Comparé à {0} bilans précédents : écart moyen de {1}.",
+  "Your body targets and how they are going, near the top of Home.": "Tes objectifs corporels et où tu en es, en haut de l’accueil.",
 }

@@ -137,3 +137,16 @@ describe('the tab a screen without its own lights', () => {
     expect(lit()).toEqual(['Stats'])
   })
 })
+
+// Targets is opened from Home, Stats or the Body composition screen: like Muscles, it lights the
+// tab it was opened from (router state `from`), and Home when nothing says.
+describe('the tab lit on Targets', () => {
+  it('follows where it was opened from', () => {
+    const lit = () => tabs().findIndex(b => b.className === 'on')
+    for (const [from, tab] of [[undefined, 0], ['/home', 0], ['/stats', 3], ['/body-composition', 3]]) {
+      where.loc = { pathname: '/targets', state: from ? { from } : null }
+      act(() => { root.render(<TabBar onStart={() => {}} />) })
+      expect(lit()).toBe(tab)
+    }
+  })
+})

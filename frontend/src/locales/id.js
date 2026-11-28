@@ -6076,4 +6076,5 @@ export default {
   "{0} working sets": "{0} set kerja",
   "Checked against {0} earlier scan: off by {1} on average.": "Dibandingkan dengan {0} pemindaian sebelumnya: rata-rata meleset {1}.",
   "Checked against {0} earlier scans: off by {1} on average.": "Dibandingkan dengan {0} pemindaian sebelumnya: rata-rata meleset {1}.",
+  "Your body targets and how they are going, near the top of Home.": "Target tubuhmu dan perkembangannya, di bagian atas Beranda.",
 };

@@ -115,7 +115,7 @@ describe('Weekly review on Home', () => {
     const host = render(<WeekReviewCard S={S} />)
     await press(host.querySelector('.wr-toggle'))
     await press(host.querySelector('.wr-goal'))
-    expect(mocks.nav).toHaveBeenCalledWith('/targets')
+    expect(mocks.nav).toHaveBeenCalledWith('/targets', { state: { from: '/home' } })
     mocks.nav.mockClear()
     await press(host.querySelector('.wr-prev'))
     const sheet = useUI.getState().sheets.at(-1)
@@ -123,7 +123,7 @@ describe('Weekly review on Home', () => {
     const opened = render(sheet.render(close))
     await press(opened.querySelector('.wr-goal'))
     expect(close).toHaveBeenCalled()
-    expect(mocks.nav).toHaveBeenCalledWith('/targets')
+    expect(mocks.nav).toHaveBeenCalledWith('/targets', { state: { from: '/home' } })
   })
   it('the earlier weeks under it, three at most, each opening in a sheet', async () => {
     const weeks = ['2026-11-16', '2026-11-09', '2026-11-02', '2026-10-26']

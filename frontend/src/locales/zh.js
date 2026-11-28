@@ -6111,4 +6111,5 @@ export default {
   "{0} working sets": "{0} 个正式组",
   "Checked against {0} earlier scan: off by {1} on average.": "已与 {0} 次之前的测量对比：平均偏差 {1}。",
   "Checked against {0} earlier scans: off by {1} on average.": "已与 {0} 次之前的测量对比：平均偏差 {1}。",
+  "Your body targets and how they are going, near the top of Home.": "你的身体目标和进展，显示在首页上方。",
 }

@@ -6111,4 +6111,5 @@ export default {
   "{0} working sets": "{0} çalışma seti",
   "Checked against {0} earlier scan: off by {1} on average.": "{0} önceki ölçümle karşılaştırıldı: ortalama {1} sapma.",
   "Checked against {0} earlier scans: off by {1} on average.": "{0} önceki ölçümle karşılaştırıldı: ortalama {1} sapma.",
+  "Your body targets and how they are going, near the top of Home.": "Vücut hedeflerin ve nasıl gittikleri, Ana sayfanın üst kısmında.",
 }

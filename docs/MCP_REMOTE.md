@@ -134,6 +134,8 @@ preview writes with `dry_run`, save after the user agrees.
 | create_routine, update_routine, delete_routine | Plans: Change directly |
 | get_body_measurements | Body measurements: See |
 | log_body | Body weight or Body measurements: Change directly (each half needs its own) |
+| get_body_composition | Body measurements: See |
+| import_inbody_csv | Body weight and Body measurements: Change directly |
 
 `log_sets` and its three companions reach the workout running in the app, which is never in the
 profile's document: the app leaves a snapshot of it on the server and picks up the sets, as it does

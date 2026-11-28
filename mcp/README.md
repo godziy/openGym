@@ -68,7 +68,7 @@ the server's stderr.
 
 ## Tools
 
-Thirteen read-only tools, and eight that write:
+Fourteen read-only tools, and nine that write:
 
 | Tool | What it answers |
 |---|---|
@@ -84,12 +84,14 @@ Thirteen read-only tools, and eight that write:
 | `get_programme` | My programmes (routines as a block of weeks with %1RM / RPE targets), and which week of the running one I'm in. |
 | `search_exercises` | Which exercise ids match "romanian deadlift" or "rear delt, dumbbell"? The library (built in plus your own) with body part, target and equipment, so a routine the assistant writes uses the exact exercise. |
 | `get_body_measurements` | The body measurements log: girths, body fat, blood pressure and your own fields (muscle mass, visceral fat), with the list of fields the profile has. |
+| `get_body_composition` | The scans of an InBody device, newest first: every value it measured, the change of each since the scan before, how weight, muscle and fat moved, and left against right. |
 | `get_current_session` | The workout running in the app right now: its exercises, each set planned or done, supersets, and whether the app is open. [The running workout](#the-running-workout). |
 | `log_sets` | *Writes.* "Did 8 at 60 on bench" → ticked in the workout on your screen, as if you had tapped it: the next open set, a new set, or the exercise added. Per-side sets and supersets too. |
 | `start_session` | *Writes.* Starts today's planned session, a routine by name, or a freestyle session in the app. |
 | `finish_session` | *Writes.* Finishes and saves the running workout, as the Finish button does. Only with `confirm: true`. |
 | `log_workout` | *Writes.* "I did dumbbell curls, 12 kg, 12/12/10" → a logged session in your history, on every device. Cardio too: "20 min treadmill at 3.5 mph, incline 7". Per-side sets (`left`, `right`) and supersets (one `superset` label on the exercises done in turns). For a session that is over and was not tracked in the app. Needs pairing or a token: [Logging workouts](#logging-workouts). |
 | `log_body` | *Writes.* A weigh-in, body measurements, and the numbers of a body-composition report (an InBody sheet, a smart scale): body fat is the built-in field, muscle mass, visceral fat and the rest become fields of your own. [Body data](#body-data). |
+| `import_inbody_csv` | *Writes.* The CSV the InBody app exports, whole: every row becomes a scan on the app's Body composition screen and its weight a weigh-in. A file sent again only adds its new rows. [Body composition](#body-composition) |
 | `create_routine` | *Writes.* "Squat 5 × 5 at 100 kg, plank 3 × 60 s, Tuesdays and Fridays" → a routine in your plan. |
 | `update_routine` | *Writes.* Rename, replace or append exercises, move to other weekdays; every slot keeps the settings you did not mention. `expected_revision` makes it all-or-nothing against what you saw. |
 | `delete_routine` | *Writes.* Only with `confirm: true` and the `expected_revision` from `get_routine`. |
@@ -218,6 +220,22 @@ mailbox, so to the app the assistant is one more watch. That is why:
   server serves as the web app. The tools say which it is talking to.
 
 At most 300 sets an hour per token (`TOKEN_LIVE_PER_HOUR` on the api).
+
+## Body composition
+
+An InBody device's app exports its results as a CSV, one row per scan (`InBody-20261128.csv`).
+`import_inbody_csv` takes that file's text as it is and files every row: the scan goes into its
+day's body check-in (`scan` on the entry, lib/inbody.js), where it syncs and backs up with the rest,
+and its weight goes into the weight log at the scan's time. The app shows the scans under
+Stats, Body composition: the score, what the weight is made of, each arm and leg and the trunk on
+the body figure, every value over time. Its own Import button reads the same file.
+
+Sending the file again is safe: a scan already there is left alone, so the export with the whole
+history only adds the rows that are new. A cell with `-` is a value the device did not measure and
+is left out, never stored as a zero. `get_body_composition` reads the scans back, each with what
+changed since the one before.
+
+It needs Body weight and Body measurements at "Change directly", like `log_body`.
 
 ## Body data
 

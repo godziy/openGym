@@ -90,6 +90,20 @@ export function emptyMeasurement(date, custom = []) {
   return entry
 }
 
+// A body-composition scan read from a device's own file (lib/inbody.js) rides along with its
+// day's check-in: { src, at?: 'HH:MM', v: { <key>: number } }. Kept as the device wrote it, to
+// its own decimals, and apart from the fields of the logging form, which never shows it.
+const SCAN_KEY = /^[a-zA-Z][a-zA-Z0-9]{0,15}$/
+export function cleanScan(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.v || typeof raw.v !== 'object') return null
+  const v = {}
+  for (const [k, x] of Object.entries(raw.v).slice(0, 80)) if (SCAN_KEY.test(k) && typeof x === 'number' && Number.isFinite(x)) v[k] = x
+  if (!Object.keys(v).length) return null
+  const scan = { src: String(raw.src || 'scan').slice(0, 20), v }
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(raw.at || '')) scan.at = raw.at
+  return scan
+}
+
 // Complete old or partial entries into the stable schema. Unknown custom values are preserved:
 // a backup must not lose history merely because its custom-field definition is absent.
 export function normalizeMeasurementEntry(raw = {}, custom = []) {
@@ -98,6 +112,8 @@ export function normalizeMeasurementEntry(raw = {}, custom = []) {
   for (const key of MEASUREMENT_KEYS) entry[key] = valid(raw[key], builtinUnit(key))
   const note = typeof raw.note === 'string' ? raw.note.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim().slice(0, MEASUREMENT_NOTE_MAX) : ''
   if (note) entry.note = note
+  const scan = cleanScan(raw.scan)
+  if (scan) entry.scan = scan
 
   const known = new Map(custom.map(c => [c.id, c]))
   const seen = new Set()
@@ -119,6 +135,7 @@ function mergeMeasurementEntries(a, b) {
   const entry = { ...a, t: b.t }
   for (const key of MEASUREMENT_KEYS) entry[key] = b[key] ?? a[key]
   if (b.note || a.note) entry.note = b.note || a.note
+  if (b.scan || a.scan) entry.scan = b.scan || a.scan
   const other = new Map(a.other.map(o => [o.id, o]))
   for (const o of b.other) {
     const prev = other.get(o.id)
@@ -205,7 +222,7 @@ export function latestMeasurement(state, key) {
 
 export function measurementEntryHasValues(entry) {
   return MEASUREMENT_KEYS.some(k => valid(entry?.[k], builtinUnit(k)) != null) ||
-    (entry?.other || []).some(o => valid(o?.value, unitOf(o)) != null)
+    (entry?.other || []).some(o => valid(o?.value, unitOf(o)) != null) || !!cleanScan(entry?.scan)
 }
 
 // ---- CSV columns (lib/export-csv.js bodyCSV, read back by lib/import-csv.js parseBodyweight) ----

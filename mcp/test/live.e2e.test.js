@@ -202,4 +202,54 @@ describe.skipIf(!HAVE_API)('the running workout and body data over MCP', () => {
     expect(stored(B).measurements).toEqual([])
     await weightOnly.close()
   })
+
+  test('import_inbody_csv: the device\'s file into the profile, once, and read back with what changed', async () => {
+    const head = 'Date,Measurement device.,Weight(kg),Skeletal Muscle Mass(kg),Soft Lean Mass(kg),Body Fat Mass(kg),BMI(kg/m²),Percent Body Fat(%),InBody Score,Right Arm Lean Mass(kg),Left Arm Lean Mass(kg),Trunk Lean Mass(kg),Right Leg Lean Mass(kg),Left leg Lean Mass(kg),Total Body Water(L),Protein(kg),Mineral(kg)'
+    const older = '20260105183000,270,71.5,29.2,-,16.3,23.6,22.8,74.0,3.00,2.95,23.6,8.30,8.35,40.4,11.0,3.80'
+    const newer = '20260310071500,270,70.0,30.0,-,14.0,23.1,20.0,78.0,3.10,3.00,24.0,8.50,8.40,41.0,11.2,3.80'
+    const client = await connect(await makeToken(A, { bodyweight: 'apply', measurements: 'apply' }))
+    const names = (await client.listTools()).tools.map(t => t.name)
+    expect(names).toEqual(expect.arrayContaining(['import_inbody_csv', 'get_body_composition']))
+    const before = stored(A)._rev
+
+    const dry = await call(client, 'import_inbody_csv', { csv: [head, older].join('\n'), dry_run: true })
+    expect(dry).toMatchObject({ imported: false, dry_run: true, would_file: [{ date: '2026-01-05', time: '18:30' }] })
+    expect(stored(A)._rev).toBe(before)
+
+    const first = await call(client, 'import_inbody_csv', { csv: [head, older].join('\n') })
+    expect(first).toMatchObject({ imported: true, added: 1, dates: ['2026-01-05'], scans_on_file: 1, revision: before + 1 })
+    // The whole history again with one new row: only the new row lands.
+    const second = await call(client, 'import_inbody_csv', { csv: [head, newer, older].join('\n') })
+    expect(second).toMatchObject({ imported: true, added: 1, already_there: 1, dates: ['2026-03-10'], scans_on_file: 2 })
+    expect(second.latest).toMatchObject({ date: '2026-03-10', time: '07:15', since: '2026-01-05', skeletal_muscle_mass_kg: 30, body_fat_mass_kg: 14, inbody_score: 78, right_arm_lean_kg: 3.1 })
+    expect(second.latest.change).toMatchObject({ weight_kg: -1.5, skeletal_muscle_mass_kg: 0.8, body_fat_mass_kg: -2.3 })
+    expect(second.latest.summary).toMatch(/muscle 0.8 kg \(better\), fat -2.3 kg \(better\)/)
+    // And a third time: nothing to do, nothing saved.
+    const again = await call(client, 'import_inbody_csv', { csv: [head, newer, older].join('\n') })
+    expect(again).toMatchObject({ imported: false, added: 0, already_there: 2 })
+    expect(stored(A)._rev).toBe(before + 2)
+
+    const S = stored(A)
+    expect(S.measurements.find(e => e.d === '2026-03-10').scan).toMatchObject({ src: 'inbody', at: '07:15', v: { smm: 30, min: 3.8 } })
+    expect(S.measurements.find(e => e.d === '2026-10-20')).toMatchObject({ bodyFat: 18.2, waist: 82 })
+    expect(S.bodyweight.map(b => [b.d, b.w])).toEqual([['2026-01-05', 71.5], ['2026-03-10', 70], ['2026-10-13', 80], ['2026-10-20', 72.4]])
+
+    const back = await call(client, 'get_body_composition')
+    expect(back.count).toBe(2)
+    expect(back.scans.map(s => s.date)).toEqual(['2026-03-10', '2026-01-05'])
+    expect(back.scans[0].fat_free_mass_kg).toBe(56)
+    expect(back.scans[0].left_right).toEqual({ arms: 'right +0.1 kg (3.3%)', legs: 'right +0.1 kg (1.2%)' })
+    expect(back.scans[1].change).toBeUndefined()
+
+    const notInbody = await call(client, 'import_inbody_csv', { csv: 'date,weight\n2026-03-10,70\n' })
+    expect(notInbody.imported).toBe(false)
+    expect(notInbody.problems[0]).toMatch(/not an InBody export/)
+    await client.close()
+
+    const viewer = await connect(await makeToken(B, { bodyweight: 'apply', measurements: 'view' }))
+    const refused = await call(viewer, 'import_inbody_csv', { csv: [head, older].join('\n') })
+    expect(refused.error).toMatch(/ESCOPE.*Body measurements/)
+    expect((await call(viewer, 'get_body_composition')).count).toBe(0)
+    await viewer.close()
+  })
 })

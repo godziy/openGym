@@ -55,6 +55,8 @@ import { exView, exUnitOf, shownWeight } from '../lib/ex-unit.js'
 import { isOn } from '../lib/modules.js'
 import { activityStimuli } from '../lib/activities.js'
 import { isoRun } from '../lib/bidi.js'
+import { inbodyScans } from '../lib/inbody.js'
+import { ScanSummary, ScanFinding } from '../components/BodyScan.jsx'
 
 // Set 1 to 5 on the per-set chart — system colours, so each line keeps its hue in dark mode.
 const SET_COLORS = ['var(--blue)', 'var(--green)', 'var(--orange)', 'var(--purple)', 'var(--pink)']
@@ -888,7 +890,13 @@ export default function Stats() {
   // The pages behind Stats as one grouped list (stats redesign): they were four cards with a
   // paragraph and an Open button each, dressed as content. Under Body, where two of them live;
   // with the Body module off, at the end of Lifts, without the two that are Body's.
+  // The scans an InBody device wrote (views/BodyComposition.jsx): the latest one leads Body.
+  const bodyScans = bodyOn ? inbodyScans(S) : []
   const linkRows = [
+    bodyOn && <Row key="bc" title={t('Body composition')} accessory="chevron" className="stats-link"
+      value={bodyScans.length ? fmtDate(bodyScans[0].d, true) : null}
+      subtitle={bodyScans.length ? null : t('Import the scans from your InBody.')}
+      onClick={() => nav('/body-composition')} />,
     bodyOn && <Row key="m" title={t('Body measurements')} accessory="chevron" tour="stats-measure" className="stats-link"
       value={(S.measurements || []).length ? fmtDate(S.measurements[S.measurements.length - 1].d, true) : null}
       onClick={() => nav('/measurements')} />,
@@ -969,6 +977,14 @@ export default function Stats() {
 
     {bodyOn && <section className="stats-sect" id="stats-body" data-stats-sect="body" aria-labelledby="stats-h-body">
       <h2 className="stats-sect-h" id="stats-h-body">{t('Body')}</h2>
+    {bodyScans.length > 0 && <div className="card tappable bs" {...tappable(() => nav('/body-composition'))}>
+      <div className="row between" style={{ marginBottom: 12 }}>
+        <h2 style={{ margin: 0 }}>{t('Body composition')}</h2>
+        <span className="muted small">{fmtDate(bodyScans[0].d, false, true)}</span>
+      </div>
+      <ScanSummary scan={bodyScans[0]} prev={bodyScans[1] || null} />
+      <ScanFinding scan={bodyScans[0]} prev={bodyScans[1] || null} />
+    </div>}
     <div className="card">
       <div className="row between bw-head" style={{ marginBottom: 8 }}>
         <h2 style={{ margin: 0 }}>{t('Body weight')}</h2>

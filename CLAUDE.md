@@ -110,6 +110,15 @@ machine, never in CI (see "Exercise media" below and docs/APP_STORES.md).
   Once values exist, the unit selector permits cm/in or kg/lb conversions within the recorded
   type; a different type needs a new field. The body CSV names a custom column with its unit,
   "Muscle ratio (%)", and the importer reads those columns back (only from our own header).
+- **Body composition (`lib/inbody.js`, `views/BodyComposition.jsx`, `components/BodyScan.jsx`)**:
+  the scans of an InBody device, read from the CSV its app exports. A scan rides inside its day's
+  check-in as `entry.scan = { src: 'inbody', at, v: { <key>: number } }` (measurements.js
+  `cleanScan`), in the device's own units and decimals, so it syncs, backs up and stays behind the
+  measurements token category with no list of its own. The weight also goes into the weight log
+  under an id of its own, so a file read again adds nothing. Everything the screen shows (changes,
+  where a value stands among the scans, left against right, the parts of the weight, the figure's
+  five parts) is worked out in `lib/inbody.js`; the MCP tools `import_inbody_csv` and
+  `get_body_composition` use the same file.
 - **`views/`**: one file per screen, routed by `react-router-dom` from `App.jsx`.
 - **`sheets.jsx`**: the bottom sheets (exercise picker, exercise config, workout detail, plan
   import...). It is large; a new sheet can go into `components/` as its own file.

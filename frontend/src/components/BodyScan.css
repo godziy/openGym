@@ -1,0 +1,40 @@
+/* A body-composition scan's summary (components/BodyScan.jsx): the score ring, the three
+   headline figures, the finding. Shared by Stats and the Body composition screen. */
+.bs{--bs-out:cubic-bezier(.22,1,.36,1);--bs-expo:cubic-bezier(.16,1,.3,1);--bs-fat:var(--orange);--bs-water:var(--teal)}
+.bs-good{color:var(--green-ink,var(--green))}
+.bs-bad{color:var(--red)}
+.bs-flat{color:var(--label-2)}
+
+.bs-hero{display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;align-items:center}
+.bs-ring{position:relative;width:112px;height:112px}
+.bs-ring svg{width:112px;height:112px;transform:rotate(-90deg)}
+.bs-ring circle{fill:none;stroke-width:9}
+.bs-trk{stroke:var(--surface-3)}
+.bs-arc{stroke:var(--acc);stroke-linecap:round;transition:stroke-dashoffset 1100ms var(--bs-expo)}
+.bs-ring.quick .bs-arc{transition-duration:500ms}
+.bs-ring-in{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.bs-ring-v{font-size:var(--fs-large);font-weight:700;letter-spacing:-.03em;line-height:1}
+.bs-ring-l{font-size:var(--fs-caption2);color:var(--label-2);margin-top:3px;max-width:76px;line-height:1.15}
+.bs-ring-d{font-size:var(--fs-caption);margin-top:2px}
+
+.bs-figs{display:flex;flex-direction:column;min-width:0}
+.bs-fig{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:var(--hair) solid var(--sep)}
+.bs-fig:last-child{border-bottom:0}
+.bs-fig-l{font-size:var(--fs-footnote);color:var(--label-2);min-width:0}
+.bs-fig-r{text-align:end;white-space:nowrap}
+.bs-fig-v{font-size:var(--fs-title3);font-weight:600;letter-spacing:-.02em}
+.bs-fig-u{font-size:var(--fs-footnote);color:var(--label-2);margin-inline-start:2px}
+.bs-fig-d{font-size:var(--fs-footnote);margin-inline-start:6px}
+.bs-finding{font-size:var(--fs-subhead);line-height:1.35;margin:14px 0 0;padding-top:12px;border-top:var(--hair) solid var(--sep)}
+.bs-finding b{font-weight:600}
+
+/* The entrance, played once when the card first shows: the ring sweeps and the figures roll (in
+   the markup), then the changes and the finding arrive. `.bs-pre` is the state before it. */
+.bs-late{transition:opacity 320ms var(--bs-out) 820ms}
+.bs-pre .bs-late{opacity:0}
+.bs-finding{transition:opacity 520ms var(--bs-out) 560ms,transform 520ms var(--bs-out) 560ms}
+.bs-pre .bs-finding{opacity:0;transform:translateY(8px)}
+.bs-settled .bs-late,.bs-settled .bs-finding{transition:none}
+
+@media (max-width:340px){.bs-hero{grid-template-columns:96px minmax(0,1fr);gap:12px}.bs-ring,.bs-ring svg{width:96px;height:96px}.bs-ring-v{font-size:1.75rem}}
+@media (prefers-reduced-motion:reduce){.bs *,.bs *::before,.bs *::after{transition:none!important;animation:none!important}}

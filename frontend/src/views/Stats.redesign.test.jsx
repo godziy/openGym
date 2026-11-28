@@ -92,13 +92,18 @@ describe('Stats redesign: Overview', () => {
     mount(Object.assign(clone(DEF), buildDemoState()))
     const list = card('#stats-body [data-stats-links]')
     const titles = [...list.querySelectorAll('.lrow-t')].map(t => t.textContent)
-    expect(titles.slice(0, 3)).toEqual(['Body measurements', 'Progress photos', 'Structural balance'])
+    expect(titles.slice(0, 4)).toEqual(['Body composition', 'Body measurements', 'Progress photos', 'Structural balance'])
     expect(titles).toContain('Your year')
     // rows, not cards with a paragraph and an Open button
     expect(btn(host, 'Open')).toBeUndefined()
     expect(list.querySelector('[data-tour="stats-measure"]')).toBeTruthy()
     click([...list.querySelectorAll('button')].find(b => b.textContent.startsWith('Body measurements')))
     expect(mocks.nav).toHaveBeenCalledWith('/measurements')
+    // the scans of an InBody device have their own page; with none yet the row says how to start
+    const scans = [...list.querySelectorAll('button')].find(b => b.textContent.startsWith('Body composition'))
+    expect(scans.textContent).toContain('Import the scans from your InBody.')
+    click(scans)
+    expect(mocks.nav).toHaveBeenCalledWith('/body-composition')
   })
 })
 

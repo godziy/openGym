@@ -222,9 +222,9 @@ export default function Home() {
       <SeasonDeco spot="home-hero" />
     </div>
 
-    {/* The body targets set through Claude (views/Targets.jsx), once there is one: the Body
+    {/* The body targets set through Claude (views/Targets.jsx), or how to set one: the Body
         module's, and off in Settings → Look & Home → On Home. */}
-    {on('body') && S.homeTargets !== false && <TargetsCard S={S} from="/home" quiet />}
+    {on('body') && S.homeTargets !== false && <TargetsCard S={S} from="/home" />}
 
     {/* The weekly review an assistant wrote (lib/week-review.js), with the weeks before it. Only
         when there is one; off in Settings → Look & Home → On Home. */}

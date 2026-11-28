@@ -74,7 +74,7 @@ afterEach(() => {
 describe('Targets', () => {
   it('back goes where it was opened from, the way Muscles does, and Home by default', () => {
     person()
-    for (const [from, to, label] of [['/stats', '/stats', 'Stats'], ['/body-composition', '/body-composition', 'Body composition'], ['/home', '/home', 'Home'], [undefined, '/home', 'Home'], ['/settings', '/home', 'Home']]) {
+    for (const [from, to, label] of [['/body-composition', '/body-composition', 'Body composition'], ['/home', '/home', 'Home'], [undefined, '/home', 'Home'], ['/stats', '/home', 'Home'], ['/settings', '/home', 'Home']]) {
       mocks.nav.mockClear()
       const host = render(from)
       const back = host.querySelector('[data-back]')

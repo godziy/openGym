@@ -92,7 +92,7 @@ describe('Stats redesign: Overview', () => {
     mount(Object.assign(clone(DEF), buildDemoState()))
     const list = card('#stats-body [data-stats-links]')
     const titles = [...list.querySelectorAll('.lrow-t')].map(t => t.textContent)
-    expect(titles.slice(0, 5)).toEqual(['Targets', 'Body composition', 'Body measurements', 'Progress photos', 'Structural balance'])
+    expect(titles.slice(0, 4)).toEqual(['Body composition', 'Body measurements', 'Progress photos', 'Structural balance'])
     expect(titles).toContain('Your year')
     // rows, not cards with a paragraph and an Open button
     expect(btn(host, 'Open')).toBeUndefined()
@@ -108,20 +108,12 @@ describe('Stats redesign: Overview', () => {
 })
 
 describe('Stats redesign: Targets', () => {
-  const targetsRow = () => [...host.querySelectorAll('#stats-body [data-stats-links] button')].find(b => b.querySelector('.lrow-t')?.textContent === 'Targets')
-  it('no Targets card any more: a Targets row first under Body, with the count, opening Targets', () => {
-    mount(small({ bodyweight: [{ d: '2026-09-01', w: 82 }], targetW: 78 }))
-    expect(host.querySelector('[data-targets-card]')).toBeNull()
-    const row = targetsRow()
-    expect(row).toBeTruthy()
-    expect(row.textContent).toContain('1')
-    click(row)
-    expect(mocks.nav).toHaveBeenCalledWith('/targets', { state: { from: '/stats' } })
-  })
-  it('with no target the row is still there, the only way in from here', () => {
-    mount(small())
-    expect(host.querySelector('[data-targets-card]')).toBeNull()
-    expect(targetsRow().textContent).toBe('Targets')
+  it('Stats shows nothing about targets: no card and no row, with or without one', () => {
+    for (const S of [small({ bodyweight: [{ d: '2026-09-01', w: 82 }], targetW: 78 }), small()]) {
+      mount(S)
+      expect(host.querySelector('[data-targets-card]')).toBeNull()
+      expect([...host.querySelectorAll('[data-stats-links] .lrow-t')].map(t => t.textContent)).not.toContain('Targets')
+    }
   })
 })
 

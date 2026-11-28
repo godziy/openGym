@@ -69,7 +69,9 @@ describe('Home follows the modules', () => {
     mountWith(undefined, { weekReviews })
     const review = host.querySelector('[data-week-review]')
     expect(review).toBeTruthy()
-    expect(review.previousElementSibling.querySelector('[data-tour="today"]')).toBeTruthy()
+    // under today, with the Targets card (always there with the body module on) in between
+    expect(review.previousElementSibling.matches('[data-targets-card]')).toBe(true)
+    expect(review.previousElementSibling.previousElementSibling.querySelector('[data-tour="today"]')).toBeTruthy()
     const challenges = host.querySelector('[data-challenges]')
     if (challenges) expect(review.compareDocumentPosition(challenges) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // the review is the assistant's, not a module's: a small preset keeps it
@@ -79,14 +81,19 @@ describe('Home follows the modules', () => {
     expect(host.querySelector('[data-week-review]')).toBeNull()
   })
 
-  it('the Targets card: only with a target, right under today and above the review; its switch and Body hide it', () => {
+  it('the Targets card: right under today and above the review, with or without a target; its switch and Body hide it', () => {
     const weekReviews = { '2026-11-23': { at: Date.now(), by: 'claude', headline: 'A steady week.', changed: ['Three sessions.'], next: ['Same again.'], _ts: 1 } }
-    // no target: Home stays quiet, no hint card
-    mountWith(undefined, { weekReviews, targetW: null, bodyGoals: {} })
-    expect(host.querySelector('[data-targets-card]')).toBeNull()
+    // no target: the compact card with how to set one, and it still opens Targets
+    mountWith(undefined, { weekReviews, targetW: null, bodyGoals: {}, homeWeekReview: true })
+    const hint = host.querySelector('[data-targets-card]')
+    expect(hint.querySelector('.tg-hint').textContent).toMatch(/tell Claude/)
+    expect(hint.querySelector('.tg-row')).toBeNull()
+    mocks.nav.mockClear()
+    act(() => hint.click())
+    expect(mocks.nav).toHaveBeenCalledWith('/targets', { state: { from: '/home' } })
     mountWith(undefined, { weekReviews, targetW: 76, homeWeekReview: true })
     const targets = host.querySelector('[data-targets-card]')
-    expect(targets).toBeTruthy()
+    expect(targets.querySelector('.tg-row-n b').textContent).toBe('Body weight')
     expect(targets.previousElementSibling.querySelector('[data-tour="today"]')).toBeTruthy()
     expect(targets.nextElementSibling.matches('[data-week-review]')).toBe(true)
     mocks.nav.mockClear()

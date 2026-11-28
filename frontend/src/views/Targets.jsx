@@ -280,7 +280,7 @@ function Stale({ paths }) {
 }
 
 // The screens Targets is opened from, and the name its back button says.
-const BACK = { '/home': () => t('Home'), '/stats': () => t('Stats'), '/body-composition': () => t('Body composition') }
+const BACK = { '/home': () => t('Home'), '/body-composition': () => t('Body composition') }
 
 export default function Targets() {
   const nav = useNavigate()

@@ -60,13 +60,12 @@ function Row({ g }) {
 /**
  * The Targets card for profile `S`: opens the Targets screen, telling it where it came from
  * (`from`, the way Muscles is opened) so its back button returns there. With no goals it says
- * how to set one, unless `quiet` (Home), where it is then left out.
+ * how to set one.
  */
-export default function TargetsCard({ S, from, quiet = false }) {
+export default function TargetsCard({ S, from }) {
   const nav = useNavigate()
   const paths = useMemo(() => goalPaths(S), [S.bodyGoals, S.targetW, S.unit, S.measurements, S.bodyweight, S.workouts]) // eslint-disable-line react-hooks/exhaustive-deps
   const open = () => nav('/targets', from ? { state: { from } } : undefined)
-  if (!paths.length && quiet) return null
   if (!paths.length) return <div className="card bs tg-card tg-empty" data-targets-card {...tappable(open)}>
     <div className="tg-top"><h2>{t('Targets')}</h2><Icon name="chevronRight" className="tg-chev" /></div>
     <Hint />
